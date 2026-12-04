@@ -30,7 +30,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "src/util/mthread.h"
+#include "src/http/httpcontext.h"
 #include "src/http/http.h"
 #include "src/http/httpsession.h"
 
@@ -49,19 +49,16 @@ namespace blue
 
             /**
              * @brief 关键函数,实现对request中url的路由后选择合适的子类进行处理
-             * @param request 请求实例智能指针
-             * @param response 响应智能指针
+             * @param ctx HttpContext
              */
-            virtual void handle(http::HttpRequest::HttpRequestPtr request,
-                                http::HttpResponse::HttpResponsePtr response) = 0;
+            virtual void handle(HttpContext& ctx) = 0;
         };
 
         class FunctionRouter : public Router
         {
         public:
             using FunctionRouterPtr = std::shared_ptr<FunctionRouter>;
-            using CallBack = std::function<void(http::HttpRequest::HttpRequestPtr request,
-                                                http::HttpResponse::HttpResponsePtr response)>;
+            using CallBack = std::function<void(HttpContext&)>;
 
         public:
             /**
@@ -72,11 +69,9 @@ namespace blue
 
             /**
              * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
-             * @param request 请求实例智能指针
-             * @param response 响应智能指针
+             * @param ctx HttpContext
              */
-            virtual void handle(http::HttpRequest::HttpRequestPtr request,
-                                http::HttpResponse::HttpResponsePtr response) override;
+            virtual void handle(HttpContext&) override;
 
         private:
             CallBack m_cb;
@@ -96,13 +91,10 @@ namespace blue
             RouterDispatch();
 
             /**
-             * @brief 关键函数,实现对request中url进行模糊和精准匹配后选择合适的Router对象进行处理
-             * @param request 请求实例智能指针
-             * @param response 响应智能指针
-             * @note 若模糊和精准都没匹配上则选择使用默认servlet(404 not found)
+             * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
+             * @param ctx HttpContext
              */
-            virtual void handle(http::HttpRequest::HttpRequestPtr request,
-                                http::HttpResponse::HttpResponsePtr response) override;
+            virtual void handle(HttpContext&) override;
 
             /**
              * @brief 添加 method 方法 对应的精准 path 的 router
@@ -178,12 +170,10 @@ namespace blue
             NotFoundRouter() = default;
 
             /**
-             * @brief 关键函数,实现对request中url进行模糊和精准匹配后没有匹配到处理函数
-             * @param request 请求实例智能指针
-             * @param response 响应智能指针
+             * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
+             * @param ctx HttpContext
              */
-            virtual void handle(http::HttpRequest::HttpRequestPtr request,
-                                http::HttpResponse::HttpResponsePtr response) override;
+            virtual void handle(HttpContext&) override;
         };
     }
 }

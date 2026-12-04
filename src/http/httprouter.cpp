@@ -28,10 +28,9 @@ namespace blue
         {
         }
 
-        void FunctionRouter::handle(http::HttpRequest::HttpRequestPtr request,
-                                    http::HttpResponse::HttpResponsePtr response)
+        void FunctionRouter::handle(HttpContext &ctx)
         {
-            m_cb(request, response);
+            m_cb(ctx);
         }
 
         RouterDispatch::RouterDispatch()
@@ -39,13 +38,13 @@ namespace blue
             m_default.reset(new NotFoundRouter());
         }
 
-        void RouterDispatch::handle(http::HttpRequest::HttpRequestPtr request,
-                                    http::HttpResponse::HttpResponsePtr response)
+        void RouterDispatch::handle(HttpContext &ctx)
         {
+            auto request = ctx.Request();
             auto router = matchRouter(request->getMethod(), request->getPath());
             if (router)
             {
-                return router->handle(request, response);
+                return router->handle(ctx);
             }
             return;
         }
@@ -66,6 +65,7 @@ namespace blue
             std::lock_guard<std::mutex> lock(m_mutex);
             m_pinpointRouter[method] = tem;
         }
+
         void RouterDispatch::addBlurRouter(HttpMethod method, const std::string &path, std::shared_ptr<Router> router)
         {
             std::unordered_map<std::string, std::shared_ptr<Router>> tem;
@@ -73,6 +73,7 @@ namespace blue
             std::lock_guard<std::mutex> lock(m_mutex);
             m_blurRouter[method] = tem;
         }
+
         void RouterDispatch::addBlurRouter(HttpMethod method, const std::string &path, FunctionRouter::CallBack cb)
         {
             auto router = std::make_shared<FunctionRouter>(cb);
@@ -81,6 +82,7 @@ namespace blue
             std::lock_guard<std::mutex> lock(m_mutex);
             m_blurRouter[method] = tem;
         }
+
         void RouterDispatch::delRouter(HttpMethod method)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -91,6 +93,7 @@ namespace blue
             }
             m_pinpointRouter.erase(it);
         }
+
         void RouterDispatch::delBlurRouter(HttpMethod method)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -101,6 +104,7 @@ namespace blue
             }
             m_blurRouter.erase(it);
         }
+
         void RouterDispatch::delRouterWithPath(HttpMethod method, const std::string &path)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -117,6 +121,7 @@ namespace blue
             }
             pathRouter.erase(pathit);
         }
+        
         void RouterDispatch::delBlurRouterWithPath(HttpMethod method, const std::string &path)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -153,9 +158,8 @@ namespace blue
             if (blurit != m_blurRouter.end())
             {
                 auto pathRouter = blurit->second;
-                auto pathit = std::find_if(pathRouter.begin(), pathRouter.end(), [p = path](const auto& u){
-                    return !(fnmatch(u.first.c_str(), p.c_str(), 0));
-                });
+                auto pathit = std::find_if(pathRouter.begin(), pathRouter.end(), [p = path](const auto &u)
+                                           { return !(fnmatch(u.first.c_str(), p.c_str(), 0)); });
                 if (pathit != pathRouter.end())
                 {
                     return pathit->second;
@@ -165,8 +169,7 @@ namespace blue
             return m_default;
         }
 
-        void NotFoundRouter::handle(http::HttpRequest::HttpRequestPtr request,
-                                    http::HttpResponse::HttpResponsePtr response)
+        void NotFoundRouter::handle(HttpContext &ctx)
         {
             static const char *page_404 =
                 "<html>\r\n"
@@ -218,6 +221,7 @@ namespace blue
                 "</div>\r\n"
                 "</body>\r\n"
                 "</html>\r\n";
+            auto response = ctx.Response();
             response->setStatus(blue::http::HttpStatus::NOT_FOUND);
             response->setHeader("Server", "blue/1.0.0");
             response->setHeader("Content-Type", "text/html");

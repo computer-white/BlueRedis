@@ -150,7 +150,7 @@ namespace blue
 
                 // 设置最后的用户 Handle
                 chain.SetFinal([this](HttpContext &c) -> void
-                               { m_router->handle(c.Request(), c.Response()); });
+                               { m_router->handle(c); });
 
                 // 开始运行 Chain
                 co_await chain.Run(*ctx);

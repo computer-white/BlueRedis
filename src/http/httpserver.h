@@ -44,8 +44,7 @@ namespace blue
         {
         public:
             using HttpServerPtr = std::shared_ptr<HttpServer>;
-            using Handle = std::function<void(HttpRequest::HttpRequestPtr req,
-                                              HttpResponse::HttpResponsePtr resp)>;
+            using Handle = std::function<void(HttpContext&)>;
 
         public:
             /**
