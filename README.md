@@ -141,7 +141,7 @@ sudo apt install libboost-iostreams-dev libboost-coroutine-dev libboost-context-
 sudo apt install libssl-dev libyaml-cpp-dev nlohmann-json3-dev
 sudo apt install libmysqlclient-dev libhiredis-dev
 sudo apt install -y \
-    g++-12 \
+    g++-13 \
     cmake \
     libevent-dev \
     libabsl-dev \
@@ -303,7 +303,6 @@ iom.schedule([x, y]() -> blue::Task<void> {
 
 ```cpp
 // ✅ 安全
-// 同时注意协程参数不能使用&引用，一般我会使用值传递加上std::move()来避免不必要的拷贝
 blue::Task<void> do_thing(X x, Y y) {
     co_await sleepForMs(10);
     use(x, y);
