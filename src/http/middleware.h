@@ -38,6 +38,12 @@ namespace blue
                 m_middlewares.push_back(ToAsync(std::forward<F>(mw)));
             }
 
+            template <typename... Args>
+            void UseMul(Args&& ...args)
+            {
+                (this->Use(std::forward<Args>(args)), ...);
+            }
+
             template <typename F>
             void SetFinal(F &&h) { m_final = ToAsync(std::forward<F>(h)); }
 

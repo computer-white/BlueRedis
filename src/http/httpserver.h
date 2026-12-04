@@ -113,6 +113,15 @@ namespace blue
                 m_middlewares.push_back(ToAsync(std::forward<F>(mw)));
             }
 
+            /**
+             * @brief 注册多个中间件
+             */
+            template <typename... Args>
+            void UseMul(Args&& ...args)
+            {
+                (this->Use(std::forward<Args>(args)), ...);
+            }
+
         protected:
             /**
              * @brief 处理客户端和服务端的请求和响应
