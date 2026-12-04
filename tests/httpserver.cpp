@@ -59,8 +59,9 @@ blue::Task<void> test()
     }
 
     // 首页：链到二叉树的根 /page/0 和 /page/1
-    httpserver->Get("/", [](auto req,auto resp)
+    httpserver->Get("/", [](blue::http::HttpContext &ctx)
                    {
+    auto resp = ctx.Response();
     std::string body = makePage("Blue Spider Home", "Binary tree test site, 1000 pages.",
         {"/page/0", "/page/1"});
     resp->setHeader("Content-Type", "text/html; charset=utf-8");
@@ -69,8 +70,10 @@ blue::Task<void> test()
     return 0; });
 
     // /page/*：二叉树，/page/N 链 /page/2N+1 和 /page/2N+2
-    httpserver->Get("/page/*", [](auto req, auto resp)
+    httpserver->Get("/page/*", [](blue::http::HttpContext &ctx)
                        {
+    auto req = ctx.Request();
+    auto resp = ctx.Response();
     std::string path = req->getPath();   // "/page/123"
     int n = 0;
     if (path.size() > 6)

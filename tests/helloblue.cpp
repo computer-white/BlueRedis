@@ -34,7 +34,7 @@ void AuthMw(blue::http::HttpContext &ctx)
     auto token = ctx.Request()->getHeader("Authorization");
     if (token == "Bearer valid-token")
     {
-        // 通过：不设响应，Abort → 链跳到 final 执行用户 Handle
+        // 通过：Abort → 链跳到 final 执行用户 Handle
         ctx.Abort();
         return; // 同步函数，直接 return
     }
@@ -52,11 +52,11 @@ blue::Task<void> helloblue()
 
     server->Use(LoggerMw);
     server->Use(AuthMw);
-    server->Get("/hello", [](auto req, auto rep)
+    server->Get("/hello", [](blue::http::HttpContext &ctx)
                 {
-        std::string body = "Hello Blue";
-        rep->setHeader("Content-Type", "text/html; charset=utf-8");
-        rep->setBody(body); });
+        std::string body = "Hello Blue\r\n";
+        ctx.Response()->setHeader("Content-Type", "text/html; charset=utf-8");
+        ctx.Response()->setBody(body); });
 
     bool ans = co_await server->start("0.0.0.0:8888");
     if (!ans)
