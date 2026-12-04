@@ -62,6 +62,29 @@ namespace blue
                     co_return;
                 }
 
+                // exec middleWare
+                if (m_index < m_middlewares.size())
+                {
+                    auto mw = m_middlewares[m_index++];
+                    co_await mw(*m_ctx);
+                    // maybe aborted
+                    bool exit = co_await execFinal();
+                    if (exit)
+                    {
+                        co_return;
+                    }
+                }
+                else if (m_final)   // exec handle
+                {
+                    auto f = std::move(m_final);
+                    m_final = nullptr;
+                    co_await f(*m_ctx);
+                }
+                co_return;
+            }
+        private:
+            Task<bool> execFinal()
+            {
                 if (m_ctx->Aborted())
                 {
                     if (!m_ctx->HasResponse() && m_final)
@@ -69,22 +92,10 @@ namespace blue
                         auto f = std::move(m_final);
                         m_final = nullptr;
                         co_await f(*m_ctx);
+                        co_return true;
                     }
-                    co_return;
                 }
-
-                if (m_index < m_middlewares.size())
-                {
-                    auto mw = m_middlewares[m_index++];
-                    co_await mw(*m_ctx);
-                }
-                else if (m_final)
-                {
-                    auto f = std::move(m_final);
-                    m_final = nullptr;
-                    co_await f(*m_ctx);
-                }
-                co_return;
+                co_return false;
             }
 
         private:
