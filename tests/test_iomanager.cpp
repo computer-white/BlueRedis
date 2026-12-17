@@ -17,7 +17,6 @@
 
 namespace
 {
-
     constexpr auto kLongWait = std::chrono::seconds(5);
 
     template <typename Pred>
@@ -255,7 +254,7 @@ TEST_F(IOFdTest, AddReadAndWriteEvents)
                              noop),
               0);
     EXPECT_EQ(iom_->addEvent(efd_, blue::IOManager::Event::WRITE,
-                            noop),
+                             noop),
               0);
     EXPECT_TRUE(iom_->delEvent(efd_, blue::IOManager::Event::READ));
     EXPECT_TRUE(iom_->delEvent(efd_, blue::IOManager::Event::WRITE));
@@ -755,7 +754,7 @@ TEST_F(IOConcurrencyTest, RepeatedCreateDestroy)
 
         for (int i = 0; i < 20; ++i)
         {
-            iom->schedule(sleep_then_increment(counter,1));
+            iom->schedule(sleep_then_increment(counter, 1));
         }
         iom->wait_all();
 
@@ -778,6 +777,6 @@ TEST_F(IOConcurrencyTest, ManyWaitAllCycles)
         }
         iom_->wait_all();
     }
-    
+
     EXPECT_EQ(counter->load(), CYCLES * PER_CYCLE);
 }

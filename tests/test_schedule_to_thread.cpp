@@ -38,12 +38,14 @@ public:
         wg->Done();
         co_return;
     }
+
 protected:
     void TearDown() override
     {
         iom.reset();
         thread_count = 0;
     }
+
 public:
     std::unique_ptr<blue::IOManager> iom;
     static int thread_count;
