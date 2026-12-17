@@ -117,6 +117,7 @@ namespace blue
             }
 
             resumeTicket = std::make_shared<blue::ResumeTicket>();
+            resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
 

@@ -127,6 +127,7 @@ namespace blue
             // 如果帧还在待恢复队列，那么不能被外部销毁
             std::atomic<int> pending_resumes{0};
             std::atomic<bool> dead{false};
+            std::weak_ptr<TaskBase> tb;
 
             Task get_return_object()
             {
@@ -219,11 +220,13 @@ namespace blue
 
         bool await_ready() const noexcept { return !handle || handle.done(); }
 
-        std::coroutine_handle<> await_suspend(std::coroutine_handle<> call) const noexcept
+        template <typename Promise>
+        std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> call) const noexcept
         {
             if (handle && !handle.done())
             {
                 handle.promise().fa = call;
+                handle.promise().tb = call.promise().tb;
                 return handle;
             }
             return std::noop_coroutine();
@@ -350,7 +353,14 @@ namespace blue
     template <typename T>
     inline std::shared_ptr<TaskBase> makeTaskBase(Task<T> task)
     {
-        return std::make_shared<TaskModel<T>>(std::move(task));
+        auto tb = std::make_shared<TaskModel<T>>(std::move(task));
+        auto h = tb->task.getHandle();
+        if (h)
+        {
+            h.promise().tb = tb;
+        }
+        return tb;
+
     }
 
 } // namespace blue

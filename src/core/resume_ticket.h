@@ -27,6 +27,7 @@
 #include <coroutine>
 #include <atomic>
 #include <memory>
+#include "src/core/task.h"
 
 namespace blue
 {
@@ -35,6 +36,7 @@ namespace blue
     // handle 时不能多次 resume
     struct ResumeTicket
     {
+        std::weak_ptr<TaskBase> tb;
         std::coroutine_handle<> m_handle = nullptr; // 协程句柄
         std::atomic<bool> m_armed{false};           // 协程还是否可以 resume
     };
