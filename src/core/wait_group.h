@@ -80,9 +80,11 @@ namespace blue
                 return wg->m_count.load(std::memory_order_acquire) == 0;
             }
 
-            void await_suspend(std::coroutine_handle<> h)
+            template <typename Promise>
+            void await_suspend(std::coroutine_handle<Promise> h)
             {
                 ticket = std::make_shared<ResumeTicket>();
+                ticket->tb = h.promise().tb;
                 ticket->m_handle = h;
                 ticket->m_armed.store(true, std::memory_order_release);
 
