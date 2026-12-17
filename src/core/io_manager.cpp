@@ -743,7 +743,7 @@ namespace blue
             // 再次检查是否需要停止
             if (stopping())
             {
-                BLUE_LOG_INFO(g_logger) << "IOManager idle stopping";
+                // BLUE_LOG_INFO(g_logger) << "IOManager idle stopping";
                 break;
             }
 
@@ -833,7 +833,7 @@ namespace blue
             }
         }
 
-        BLUE_LOG_INFO(g_logger) << "IOManager idle exited";
+        // BLUE_LOG_INFO(g_logger) << "IOManager idle exited";
     }
 
     void IOManager::tickle()

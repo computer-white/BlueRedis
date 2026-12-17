@@ -418,4 +418,32 @@ namespace blue
         }
         return false;
     }
+
+    void Scheduler::drainFinished(std::list<std::shared_ptr<blue::TaskBase>> &to_destroy)
+    {
+        // [架构设计：延迟销毁与批量清理]
+        // 不在持有锁的情况下直接销毁协程帧（防止析构函数中发生嵌套死锁或长时间阻塞）。
+        // 遍历时跳过正在 final_suspend 中执行的协程（finalizing == true），
+        // 将安全的协程挪入 to_destroy 局部列表，待锁释放后再统一 clear() 执行析构。
+        std::lock_guard<std::mutex> lock(m_runningMutex);
+        for (auto it = m_finishedTasks.begin(); it != m_finishedTasks.end();)
+        {
+            auto finalizing = (*it)->finalizing();
+            auto pendingResumes = (*it)->pendingResumes();
+            if (finalizing || pendingResumes > 0)
+            {
+                // if (pendingResumes > 0)
+                // {
+                //     BLUE_LOG_INFO(g_logger) << "pendingResumes: " << pendingResumes;
+                // }
+                // 还在 final_suspend 栈上或还没有被 resume
+                ++it;
+            }
+            else
+            {
+                (*it)->markDead();
+                to_destroy.splice(to_destroy.end(), m_finishedTasks, it++);
+            }
+        }
+    }
 }

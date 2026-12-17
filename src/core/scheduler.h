@@ -264,12 +264,17 @@ namespace blue
                 m_finishedTasks.push_back(tb);
                 m_runningTasks.remove(tb); });
 
-            scheduleCallBack([h]() mutable
+            task_base->addResumes(1);
+            scheduleCallBack([h, task_base]() mutable
                              {
-                                 if (h && h.address() && !h.done())
+                                 if (!task_base->isDead())
                                  {
-                                     h.resume();
+                                     if (h && h.address() && !h.done())
+                                     {
+                                         h.resume();
+                                     }
                                  }
+                                 task_base->subResumes(1);
                                  // 统一在 wait_all 或 Scheduler::run() 里清理。
                              },
                              thr);
@@ -382,26 +387,7 @@ namespace blue
          * @brief 把 m_finishedTasks 中"已不在 final_suspend 执行中"的项摘到 to_destroy
          *        调用者负责在锁外 clear() to_destroy
          */
-        void drainFinished(std::list<std::shared_ptr<blue::TaskBase>> &to_destroy)
-        {
-            // [架构设计：延迟销毁与批量清理]
-            // 不在持有锁的情况下直接销毁协程帧（防止析构函数中发生嵌套死锁或长时间阻塞）。
-            // 遍历时跳过正在 final_suspend 中执行的协程（finalizing == true），
-            // 将安全的协程挪入 to_destroy 局部列表，待锁释放后再统一 clear() 执行析构。
-            std::lock_guard<std::mutex> lock(m_runningMutex);
-            for (auto it = m_finishedTasks.begin(); it != m_finishedTasks.end();)
-            {
-                if ((*it)->finalizing())
-                {
-                    // 还在 final_suspend 栈上，留到下一轮
-                    ++it;
-                }
-                else
-                {
-                    to_destroy.splice(to_destroy.end(), m_finishedTasks, it++);
-                }
-            }
-        }
+        void drainFinished(std::list<std::shared_ptr<blue::TaskBase>> &to_destroy);
 
     protected:
         // iomanager需要使用

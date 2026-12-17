@@ -79,6 +79,13 @@ namespace blue
         virtual bool finalizing() const noexcept = 0;
         // 设置协程绑定的线程序号
         virtual void setThreadIndex(int thr = -1) noexcept = 0;
+        // 帧等待恢复个数
+        virtual void addResumes(int n) noexcept = 0;
+        virtual void subResumes(int n) noexcept = 0;
+        virtual int pendingResumes() const noexcept = 0;
+        // 标记为等待销毁
+        virtual void markDead() noexcept = 0;
+        virtual bool isDead() const noexcept = 0;
     };
 
     namespace detail
@@ -117,6 +124,9 @@ namespace blue
             std::atomic<bool> finalizing{false};
             // 持有这个协程最开始被提交的的线程序号，保证协程被恢复后依旧提交到原线程
             int thr = -1;
+            // 如果帧还在待恢复队列，那么不能被外部销毁
+            std::atomic<int> pending_resumes{0};
+            std::atomic<bool> dead{false};
 
             Task get_return_object()
             {
@@ -132,7 +142,7 @@ namespace blue
                 // 协程进入 final_suspend 后，其内部逻辑（如执行 on_complete 回调）依然在协程栈上运行。
                 // 此时如果外部调度器释放了该协程的最后一个引用（shared_ptr），会导致当前执行流所在的内存被销毁。
                 // 通过原子变量 finalizing 设置“免死金牌”，确保调度器在清理时，必须等到此函数完全返回后才能析构协程帧。
-                
+
                 // 标记：帧已进入 final suspend，但 final_suspend 还没返回
                 finalizing.store(true, std::memory_order_release);
                 if (on_complete)
@@ -298,6 +308,39 @@ namespace blue
         {
             auto h = task.getHandle();
             h.promise().thr = thr;
+        }
+
+        virtual void addResumes(int n) noexcept
+        {
+            auto h = task.getHandle();
+            h.promise().pending_resumes.fetch_add(1, std::memory_order_acq_rel);
+        }
+        
+        virtual void subResumes(int n) noexcept
+        {
+            auto h = task.getHandle();
+            h.promise().pending_resumes.fetch_sub(1, std::memory_order_acq_rel);
+        }
+
+        virtual int  pendingResumes() const noexcept override
+        {
+            auto h = task.getHandle();
+            return h ? h.promise().pending_resumes.load(std::memory_order_acquire) : 0;
+        }
+
+        virtual void markDead() noexcept override
+        {
+            auto h = task.getHandle();
+            if (h)
+            {
+                h.promise().dead.store(true, std::memory_order_release);
+            }
+        }
+
+        virtual bool isDead() const noexcept override
+        {
+            auto h = task.getHandle();
+            return !h || h.promise().dead.load(std::memory_order_acquire);
         }
     };
 
