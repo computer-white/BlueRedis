@@ -58,7 +58,6 @@ namespace blue
         bool has_timer = false;
         ssize_t ret = -1;
         Timer::TimerPtr timer;
-        std::shared_ptr<ResumeTicket> resumeTicket;
         std::shared_ptr<AsyncIoState> state;
         int old_error = 0;
 
@@ -71,10 +70,6 @@ namespace blue
 
         ~AsyncIo()
         {
-            if (resumeTicket)
-            {
-                resumeTicket->m_armed.store(false, std::memory_order_release);
-            }
             if (timer)
             {
                 timer->cancel();
@@ -116,7 +111,7 @@ namespace blue
                 return h;
             }
 
-            resumeTicket = std::make_shared<blue::ResumeTicket>();
+            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
@@ -130,7 +125,6 @@ namespace blue
             if (tem)
             {
                 BLUE_LOG_ERROR(xx::g_logger) << " await_suspend addEvent() error, fd : " << fd;
-                resumeTicket->m_armed.store(false, std::memory_order_release);
                 ret = -1;
                 errno = EIO;
                 return h;

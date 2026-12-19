@@ -38,17 +38,8 @@ namespace blue
     struct SleepAwaiter
     {
         uint32_t s;
-        std::shared_ptr<ResumeTicket> resumeTicket;
 
         SleepAwaiter(uint32_t s) : s(s) {}
-
-        ~SleepAwaiter()
-        {
-            if (resumeTicket)
-            {
-                resumeTicket->m_armed.store(false, std::memory_order_release);
-            }
-        }
 
         bool await_ready() const noexcept
         {
@@ -59,14 +50,12 @@ namespace blue
         void await_suspend(std::coroutine_handle<Promise> h)
         {
             int thr = h.promise().thr;
-            resumeTicket = std::make_shared<blue::ResumeTicket>();
+            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
 
-            IOManager::GetThis()->addTimer(s * 1000, nullptr, [resumeTicket = resumeTicket]() {
-                try_resume(resumeTicket);
-            }, thr);
+            IOManager::GetThis()->addTimer(s * 1000, resumeTicket, nullptr, thr);
         }
 
         void await_resume() const noexcept {}
@@ -83,17 +72,8 @@ namespace blue
     struct SleepAwaiterMs
     {
         uint64_t ms;
-        std::shared_ptr<ResumeTicket> resumeTicket;
 
         SleepAwaiterMs(uint64_t ms) : ms(ms) {}
-
-        ~SleepAwaiterMs()
-        {
-            if (resumeTicket)
-            {
-                resumeTicket->m_armed.store(false, std::memory_order_release);
-            }
-        }
 
         bool await_ready() const noexcept { return false; }
 
@@ -101,13 +81,11 @@ namespace blue
         void await_suspend(std::coroutine_handle<Promise> h)
         {
             int thr = h.promise().thr;
-            resumeTicket = std::make_shared<blue::ResumeTicket>();
+            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
-            IOManager::GetThis()->addTimer(ms, nullptr, [resumeTicket = resumeTicket](){
-                try_resume(resumeTicket);
-            }, thr);
+            IOManager::GetThis()->addTimer(ms, resumeTicket, nullptr, thr);
         }
 
         void await_resume() const noexcept {}
