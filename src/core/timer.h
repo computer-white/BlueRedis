@@ -33,12 +33,13 @@
 #include <chrono>
 #include <coroutine>
 #include <atomic>
+#include "src/core/resume_ticket.h"
 
 namespace blue
 {
     class TimerManager;
-    class Scheduler;  // 前向声明
-    
+    class Scheduler; // 前向声明
+
     class Timer : public std::enable_shared_from_this<Timer>
     {
         friend class TimerManager;
@@ -67,8 +68,8 @@ namespace blue
         TimePoint getExpire() const { return m_expire; }
 
     private:
-        explicit Timer(uint64_t ms, std::coroutine_handle<> h, 
-                      std::function<void()> cb, int thr, bool recurring, TimerManager *manager);
+        explicit Timer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
+                       std::function<void()> cb, int thr, bool recurring, TimerManager *manager);
         explicit Timer(TimePoint expire);
 
     public:
@@ -80,20 +81,20 @@ namespace blue
         Timer &operator=(Timer &&) = delete;
 
         static std::shared_ptr<Timer> Create_by_next(TimePoint expire);
-        static std::shared_ptr<Timer> Create_by_ms(uint64_t ms, std::coroutine_handle<> h,
-                                                   std::function<void()> cb, 
+        static std::shared_ptr<Timer> Create_by_ms(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
+                                                   std::function<void()> cb,
                                                    int thr,
-                                                   bool recurring, 
+                                                   bool recurring,
                                                    TimerManager *manager);
 
     private:
-        bool m_recurring = false;           // 是否是循环定时器
-        uint64_t m_ms = 0;                  // 定时周期
-        int m_thr = -1;                     // 指定线程
-        TimePoint m_expire;                 // 过期时间点
-        std::coroutine_handle<> m_handle;   // 协程句柄
-        std::function<void()> m_cb;         // CallBack函数
-        TimerManager *m_manager = nullptr;  // Timer管理者指针
+        TimerManager *m_manager = nullptr;        // Timer管理者指针
+        uint64_t m_ms = 0;                        // 定时周期
+        bool m_recurring = false;                 // 是否是循环定时器
+        int m_thr = -1;                           // 指定线程
+        TimePoint m_expire;                       // 过期时间点
+        std::shared_ptr<blue::ResumeTicket> m_rt; // 协程句柄的包装
+        std::function<void()> m_cb;               // CallBack函数
 
         // 自定义比较器
         struct Comparator
@@ -120,29 +121,29 @@ namespace blue
         /**
          * @brief 添加一个定时器
          * @param ms 定时器时长
-         * @param h 协程句柄
+         * @param rt 协程句柄的包装
          * @param cb CallBack 函数
          * @param thr 指定线程
          * @param recurring 是否循环定时器
          * @note thr -1 表示优先提交到当前线程队列，同时会被其他线程窃取。也就是 thr不为-1，就不会被窃取
          */
-        Timer::TimerPtr addTimer(uint64_t ms, std::coroutine_handle<> h, 
+        Timer::TimerPtr addTimer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
                                  std::function<void()> cb, int thr = -1, bool recurring = false);
 
         /**
          * @brief 添加一个条件定时器
          * @param ms 定时器时长
-         * @param h 协程句柄
+         * @param rt 协程句柄的包装
          * @param cb CallBack 函数
          * @param thr 指定线程
          * @param weak_cond 条件（后续需要更明确的修复这块）
          * @param recurring 是否循环定时器
          * @note thr -1 表示优先提交到当前线程队列，同时会被其他线程窃取。也就是 thr不为-1，就不会被窃取
          */
-        Timer::TimerPtr addConditionTimer(uint64_t ms, std::coroutine_handle<> h, 
-                                          std::function<void()> cb, 
+        Timer::TimerPtr addConditionTimer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
+                                          std::function<void()> cb,
                                           int thr,
-                                          std::weak_ptr<void> weak_cond, 
+                                          std::weak_ptr<void> weak_cond,
                                           bool recurring = false);
 
         /**
@@ -164,19 +165,7 @@ namespace blue
         /**
          * @brief 清空所有定时器
          */
-        void clear()
-        {
-            std::unique_lock<std::shared_mutex> lock(m_mutex);
-            for (auto& timer : m_timers)
-            {
-                if (timer)
-                {
-                    timer->m_handle = nullptr;
-                    timer->m_cb = nullptr;
-                }
-            }
-            m_timers.clear();
-        }
+        void clear();
 
     protected:
         /**
@@ -191,12 +180,12 @@ namespace blue
         /**
          * @brief 从集合中移除定时器（内部使用，调用前需持有写锁）
          */
-        void removeTimerLocked(const Timer::TimerPtr& timer);
+        void removeTimerLocked(const Timer::TimerPtr &timer);
 
     private:
+        std::atomic<bool> m_tickle{false};
         mutable std::shared_mutex m_mutex;
         std::set<Timer::TimerPtr, Timer::Comparator> m_timers;
-        std::atomic<bool> m_tickle{false};
         Timer::TimePoint m_previousTime;
     };
 }

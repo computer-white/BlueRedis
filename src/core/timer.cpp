@@ -29,11 +29,17 @@ namespace blue
     bool Timer::Comparator::operator()(const Timer::TimerPtr &lhs, const Timer::TimerPtr &rhs) const
     {
         if (!lhs && !rhs)
+        {
             return false;
+        }
         if (!lhs)
+        {
             return true; // nullptr 排在最前面
+        }
         if (!rhs)
+        {
             return false;
+        }
 
         if (lhs->m_expire == rhs->m_expire)
         {
@@ -42,9 +48,9 @@ namespace blue
         return lhs->m_expire < rhs->m_expire;
     }
 
-    Timer::Timer(uint64_t ms, std::coroutine_handle<> h,
+    Timer::Timer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
                  std::function<void()> cb, int thr, bool recurring, TimerManager *manager)
-        : m_recurring(recurring), m_ms(ms), m_cb(std::move(cb)), m_thr(thr), m_handle(h), m_manager(manager)
+        : m_recurring(recurring), m_ms(ms), m_cb(std::move(cb)), m_thr(thr), m_rt(rt), m_manager(manager)
     {
         m_expire = SClock::now() + std::chrono::milliseconds(ms);
     }
@@ -59,18 +65,18 @@ namespace blue
         return std::shared_ptr<Timer>(new Timer(expire));
     }
 
-    std::shared_ptr<Timer> Timer::Create_by_ms(uint64_t ms, std::coroutine_handle<> h,
+    std::shared_ptr<Timer> Timer::Create_by_ms(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
                                                std::function<void()> cb, int thr, bool recurring, TimerManager *manager)
     {
-        return std::shared_ptr<Timer>(new Timer(ms, h, std::move(cb), thr, recurring, manager));
+        return std::shared_ptr<Timer>(new Timer(ms, rt, std::move(cb), thr, recurring, manager));
     }
 
     bool Timer::cancel()
     {
         std::unique_lock<std::shared_mutex> lock(m_manager->m_mutex);
-        
+
         m_cb = nullptr;
-        m_handle = nullptr;
+        m_rt = nullptr; // don't reset
         m_thr = -1;
 
         // 从管理器中移除
@@ -145,10 +151,10 @@ namespace blue
         m_previousTime = std::chrono::steady_clock::now();
     }
 
-    Timer::TimerPtr TimerManager::addTimer(uint64_t ms, std::coroutine_handle<> h,
+    Timer::TimerPtr TimerManager::addTimer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
                                            std::function<void()> cb, int thr, bool recurring)
     {
-        auto timer = Timer::Create_by_ms(ms, h, std::move(cb), thr, recurring, this);
+        auto timer = Timer::Create_by_ms(ms, rt, std::move(cb), thr, recurring, this);
 
         std::unique_lock<std::shared_mutex> lock(m_mutex);
         bool was_empty = m_timers.empty();
@@ -186,7 +192,7 @@ namespace blue
         }
     }
 
-    Timer::TimerPtr TimerManager::addConditionTimer(uint64_t ms, std::coroutine_handle<> h,
+    Timer::TimerPtr TimerManager::addConditionTimer(uint64_t ms, std::shared_ptr<blue::ResumeTicket> rt,
                                                     std::function<void()> cb,
                                                     int thr,
                                                     std::weak_ptr<void> weak_cond,
@@ -194,7 +200,7 @@ namespace blue
     {
         // 包装回调，检查条件是否仍然有效
         auto wrapped_cb = std::bind(&OnTimer, std::move(weak_cond), std::move(cb));
-        return addTimer(ms, h, std::move(wrapped_cb), thr, recurring);
+        return addTimer(ms, rt, std::move(wrapped_cb), thr, recurring);
     }
 
     uint64_t TimerManager::getNextTime()
@@ -229,7 +235,6 @@ namespace blue
     {
         auto now = Timer::SClock::now();
         std::vector<Timer::TimerPtr> expired_timers;
-
 
         std::unique_lock<std::shared_mutex> write_lock(m_mutex);
 
@@ -272,16 +277,16 @@ namespace blue
         for (auto &timer : to_process)
         {
             std::function<void()> cb;
-            std::coroutine_handle<> handle = nullptr;
+            std::shared_ptr<ResumeTicket> rt;
             int thr = -1;
 
             if (timer->m_cb)
             {
                 cb = timer->m_cb;
             }
-            if (timer->m_handle)
+            if (timer->m_rt)
             {
-                handle = timer->m_handle;
+                rt = timer->m_rt;
             }
             thr = timer->m_thr;
 
@@ -293,9 +298,10 @@ namespace blue
                 {
                     scheduler->scheduleCallBack(std::move(cb), thr);
                 }
-                if (handle)
+                if (rt)
                 {
-                    scheduler->scheduleHandle(handle, thr);
+                    scheduler->scheduleCallBack([rt]()
+                                                { try_resume(rt); }, thr);
                 }
             }
         }
@@ -327,5 +333,19 @@ namespace blue
         {
             m_timers.erase(it);
         }
+    }
+
+    void TimerManager::clear()
+    {
+        std::unique_lock<std::shared_mutex> lock(m_mutex);
+        for (auto &timer : m_timers)
+        {
+            if (timer)
+            {
+                timer->m_rt = nullptr;
+                timer->m_cb = nullptr;
+            }
+        }
+        m_timers.clear();
     }
 }
