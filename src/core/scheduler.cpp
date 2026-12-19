@@ -106,18 +106,6 @@ namespace blue
         m_workers.clear();
     }
 
-    void Scheduler::scheduleHandle(std::coroutine_handle<> h, int thr)
-    {
-        if (!h || h.done() || m_stopping.load(std::memory_order_acquire))
-        {
-            return;
-        }
-
-        scheduleCallBack([h]() mutable
-                 {
-            if (h && h.address() && !h.done()) h.resume(); }, thr);
-    }
-
     void Scheduler::scheduleCallBack(std::function<void()> cb, int thr)
     {
         if (!cb || m_stopping.load(std::memory_order_acquire))
@@ -292,7 +280,7 @@ namespace blue
             std::lock_guard<std::mutex> lock(myQueue->mutex);
             if (myQueue->tasks.empty() && m_pending.load(std::memory_order_acquire) == 0)
             {
-                std::this_thread::yield();  // 让出CPU
+                std::this_thread::yield(); // 让出CPU
             }
         }
     }
@@ -421,22 +409,14 @@ namespace blue
 
     void Scheduler::drainFinished(std::list<std::shared_ptr<blue::TaskBase>> &to_destroy)
     {
-        // [架构设计：延迟销毁与批量清理]
-        // 不在持有锁的情况下直接销毁协程帧（防止析构函数中发生嵌套死锁或长时间阻塞）。
-        // 遍历时跳过正在 final_suspend 中执行的协程（finalizing == true），
-        // 将安全的协程挪入 to_destroy 局部列表，待锁释放后再统一 clear() 执行析构。
         std::lock_guard<std::mutex> lock(m_runningMutex);
         for (auto it = m_finishedTasks.begin(); it != m_finishedTasks.end();)
         {
-            auto finalizing = (*it)->finalizing();
             auto pendingResumes = (*it)->pendingResumes();
-            if (finalizing || pendingResumes > 0)
+            // 还没有被 resume 或 还未退出 final_suspend
+            if (pendingResumes > 0)
             {
-                // if (pendingResumes > 0)
-                // {
-                //     BLUE_LOG_INFO(g_logger) << "pendingResumes: " << pendingResumes;
-                // }
-                // 还在 final_suspend 栈上或还没有被 resume
+                BLUE_LOG_INFO(g_logger) << "pendingResumes: " << pendingResumes;
                 ++it;
             }
             else

@@ -37,6 +37,7 @@
 #include <list>
 #include "src/core/task.h"
 #include "src/util/mthread.h"
+#include "src/core/resume_ticket.h"
 
 namespace blue
 {
@@ -238,8 +239,6 @@ namespace blue
                 return;
             }
 
-            auto h = task.getHandleNoType(); // 保存裸句柄用于 lambda
-
             auto task_base = blue::makeTaskBase<T>(std::move(task));
             {
                 // 持久化顶层协程
@@ -250,7 +249,7 @@ namespace blue
             // 绑定线程序号
             task_base->setThreadIndex(thr);
 
-            // 使用 waek_ptr 来防止循环引用（自身调用捕获自身）
+            // 使用 waek_ptr 来防止循环引用
             task_base->setOnComplete([this, wp = std::weak_ptr<TaskBase>(task_base)]()
                                      {
                 auto tb = wp.lock();
@@ -259,24 +258,18 @@ namespace blue
                     return;
                 }
                 std::lock_guard<std::mutex> lock(m_runningMutex);
-                // 先去 push_back 再去 remove（防止多线程下的竟态，导致内存泄漏或UAF）
-                // 不进行 任何的 clear 或 swap 操作
+                // 先去 push_back 再去 remove
                 m_finishedTasks.push_back(tb);
                 m_runningTasks.remove(tb); });
 
             task_base->addResumes(1);
-            scheduleCallBack([h, task_base]() mutable
+            scheduleCallBack([task_base]() mutable
                              {
                                  if (!task_base->isDead())
                                  {
-                                     if (h && h.address() && !h.done())
-                                     {
-                                         h.resume();
-                                     }
+                                    task_base->resume();
                                  }
-                                 task_base->subResumes(1);
-                                 // 统一在 wait_all 或 Scheduler::run() 里清理。
-                             },
+                                 task_base->subResumes(1); },
                              thr);
         }
 
@@ -289,42 +282,12 @@ namespace blue
         void scheduleCallBack(std::function<void()> cb, int thr = -1);
 
         /**
-         * @brief 提交协程句柄
-         * @param h 协程句柄
-         * @param thr 指定工作线程
-         * @note thr -1 表示优先提交到当前线程队列，同时会被其他线程窃取。也就是 thr不为-1，就不会被窃取
-         * @warning 调用者必须保证：
-         * 1. 该句柄只会被 resume 一次
-         * 2. resume 执行时协程帧仍然存活（裸句柄无所有权，帧销毁后 resume 是 UAF）
-         * 若无法保证，请使用 ResumeTicket
-         * ag:
-         *      auto rt = std::make_shared<blue::ResumeTicket>();
-         *      rt->m_handle = h;
-         *      rt->m_armed.stroe(true, std::memory_order_release);
-         *      schedule([rt](){
-         *          try_resume(rt);
-         *      });
-         */
-        void scheduleHandle(std::coroutine_handle<> h, int thr = -1);
-
-        /**
          * @brief 任务窃取
          * @param task 引用传递,可以拿到窃取到的任务
          * @param max_attempts 最大尝试窃取次数
          * @note 不会窃取绑定到指定线程的任务
          */
         bool stealTask(FuncAndId &task, int max_attempts = 3);
-
-        /**
-         * @brief m_running + val
-         * @note 即将有一个正在运行的协程(类似go的WaitGroup 的 Add())
-         */
-        void runAdd(int val = 1) noexcept { m_running.fetch_add(val, std::memory_order_acq_rel); }
-
-        /**
-         * @brief m_running - val
-         */
-        void runSub(int val = 1) noexcept { m_running.fetch_sub(val, std::memory_order_acq_rel); }
 
         /**
          * @brief 清理已完成的顶层 Task
