@@ -11,19 +11,26 @@
 ### 2. 延迟销毁与安全转移（Deferred Destruction & Safe Handoff）
 在 `final_suspend` 阶段，协程通过预先注册的 `on_complete` 回调，将自身的 `shared_ptr` 从 `m_runningTasks`（运行中列表）转移到 `m_finishedTasks`（已完成列表）。
 - **设计精妙点**：转移过程严格遵循“先 `push` 到 finished 列表，后 `remove` 从 running 列表”，这一操作顺序保证了在极端多线程竞态下，协程对象的引用计数永远不会瞬间归零，彻底杜绝了并发导致的空悬指针（UAF）。
+- **引用计数不归零只保证 TaskModel 对象不被析构**；帧本身在 `final_suspend` 栈上时被 `h.destroy()` 仍是 UAF。`pending_resumes` 在 `final_suspend` 入口 `fetch_add(1)`、出口 `fetch_sub(1)`，使 `drainFinished` 看到 `pendingResumes() > 0` 而推迟销毁，这才是防「`final_suspend` 栈上被销毁」的关键。`finalizing` 独立标志已删，由 `pending_resumes` 统一承担。
 
-### 3. `finalizing` 原子免死金牌（Atomic UAF Prevention）
+### 3. `pending_resumes` 原子免死金牌（Atomic UAF Prevention）
 由于 C++20 协程的机制，在进入 `final_suspend` 后，协程依然在执行内部逻辑（例如调用完成回调）。如果此时外部调度器因为引用计数归零而执行 `destroy()`，会发生“摧毁正在执行自身的函数”的致命 UAF。
-- **解决方案**：在 `promise_type` 中引入 `std::atomic<bool> finalizing`。进入 `final_suspend` 时置为 `true`，完全退出前置为 `false`。调度器的清理逻辑（`drainFinished`）在销毁协程前必须检查此标志位，实现安全的延迟回收。
+- **解决方案**：在 `promise_type` 中引入 `std::atomic<int> pending_resumes{0}`。它承担两个窗口的保护：
+
+`final_suspend` 栈上：入口 `pending_resumes.fetch_add(1)`，用 `defer(pending_resumes.fetch_sub(1))` 保证 `on_complete` 回调抛异常时计数也归零；`on_complete` 执行期间 `pendingResumes() > 0`，`drainFinished` 不销毁；
+
+队列/定时器有 `resume` 请求：`schedule` 的 `lambda` 入队前 `addResumes(1)`、出队后 `subResumes(1)`；`try_resume` 里 `resume` 期间 `addResumes(1)/subResumes(1)`。`pendingResumes() > 0` 时 `drainFinished` 不销毁。
+
+两个窗口共用同一个计数器，语义统一为「这个帧还有多少份未完成的 `resume `请求」，`finalizing` 独立标志因此可以删掉。`drainFinished` 判定简化成 `pendingResumes() > 0` 就跳过，否则 `markDead()` + 移入 `to_destroy` 锁外销毁。
 
 ## 🛠️ 生命周期状态图
 
 ```mermaid
 stateDiagram-v2
     [*] --> 挂起: 创建 Task
-    挂起 --> 运行: Scheduler 调度 resume()
-    运行 --> 挂起: co_await 让出执行权
-    运行 --> final_suspend: 协程体执行完毕
-    final_suspend --> 等待销毁: 触发 on_complete (finalizing = true)
-    等待销毁 --> [*]: 调度器 drainFinished 安全销毁
+    挂起 --> 运行: Scheduler 调度 resume()\n(addResumes 保护)
+    运行 --> 挂起: co_await 让出执行权\n(ResumeTicket 创建, tb 回填)
+    运行 --> final_suspend: 协程体执行完毕\n(pending_resumes.fetch_add(1))
+    final_suspend --> 等待销毁: on_complete 转移 running → finished\n(defer pending_resumes.fetch_sub(1))
+    等待销毁 --> [*]: drainFinished\npendingResumes() == 0\nmarkDead() + destroy()
 ```

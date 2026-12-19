@@ -8,18 +8,18 @@
 ```mermaid
 graph TD
     App["HTTP / Redis"] --> Task["Task&lt;T&gt;<br/>对称转移 / 类型擦除"]
-    Task --> Awaiter["sleepFor / AsyncIo / defer"]
+    Task --> Awaiter["sleepFor / AsyncIo / defer / WaitGroup"]
     Awaiter --> AsyncIo["AsyncIo<br/>创建 ResumeTicket"]
-    AsyncIo --> RT["ResumeTicket<br/>帧外判断"]
+    AsyncIo --> RT["ResumeTicket<br/>weak_ptr&lt;TaskBase&gt; tb<br/>atomic&lt;bool&gt; m_armed"]
     AsyncIo --> IOM["IOManager<br/>epoll + eventfd"]
     Task --> Sched["Scheduler<br/>本地队列 + 全局队列 + 窃取"]
-    Sched --> Own["m_runningTasks<br/>持有顶层 Task"]
+    Sched --> Own["m_runningTasks<br/>持有顶层 TaskBase"]
     Sched --> Fin["m_finishedTasks<br/>延迟销毁"]
     IOM --> Timer["TimerManager<br/>最小堆"]
-    IOM --> Fd["FdContext<br/>持有 ResumeTicket / handle"]
+    IOM --> Fd["FdContext<br/>持有 ResumeTicket"]
     Timer --> RT
     Fd --> RT
-    Own --> Life["Task 生命周期<br/>finalizing 原子标志<br/>final_suspend 只通知不销毁"]
+    Own --> Life["Task 生命周期<br/>pending_resumes 原子计数<br/>final_suspend 只通知不销毁<br/>dead 标记待销毁"]
     Fin --> Life
     RT --> Life
 ```
@@ -31,19 +31,20 @@ stateDiagram-v2
     [*] --> 挂起等待: get_return_object
     挂起等待 --> 运行中: initial_suspend()\n返回 suspend_always
 
-    运行中 --> 挂起等待: co_await (释放CPU)
-    挂起等待 --> 运行中: Scheduler 调度 resume()
+    运行中 --> 挂起等待: co_await (释放CPU)\n(ticket 创建, tb 回填)
+    挂起等待 --> 运行中: try_resume()\ntb.lock() + m_armed.exchange(false)\naddResumes(1) / resume / subResumes(1)
 
     运行中 --> 进入FinalSuspend: 协程体执行完毕
     note right of 进入FinalSuspend
-        finalizing = true
+        pending_resumes.fetch_add(1)
+        defer(pending_resumes.fetch_sub(1))
         回调 on_complete 触发
         (从 running 移入 finished)
     end note
 
-    进入FinalSuspend --> 等待销毁: final_suspend 返回\n(finalizing = false)
+    进入FinalSuspend --> 等待销毁: final_suspend 返回\n(defer 触发 fetch_sub(1))
 
-    等待销毁 --> [*]: drainFinished()\n安全 destroy()
+    等待销毁 --> [*]: drainFinished()\npendingResumes() == 0\nmarkDead() + destroy()
 ```
 
 ## 协程所有权关系
@@ -53,25 +54,28 @@ graph LR
     subgraph Own["拥有"]
         T1["Task&lt;T&gt;"] -->|owns| H1["coroutine_handle"]
         H1 -->|points to| F1["coroutine frame"]
-        H1 -->|promise_type| FIN["finalizing<br/>atomic&lt;bool&gt;"]
-        Running["m_runningTasks"] -->|owns| TB["TaskBase"]
+        H1 -->|promise_type| PR["pending_resumes<br/>atomic&lt;int&gt;<br/>dead<br/>atomic&lt;bool&gt;<br/>tb<br/>weak_ptr&lt;TaskBase&gt;"]
+        Running["m_runningTasks"] -->|owns| TB["shared_ptr&lt;TaskBase&gt;"]
         TB -->|owns| T2["Task&lt;T&gt;"]
-        FT["m_finishedTasks"] -->|owns| TB2["TaskBase"]
+        FT["m_finishedTasks"] -->|owns| TB2["shared_ptr&lt;TaskBase&gt;"]
     end
 
     subgraph Ref["只引用，不拥有"]
         IOM["FdContext"] -->|shared_ptr| TK1["ResumeTicket"]
         TIMER["Timer"] -->|shared_ptr| TK2["ResumeTicket"]
-        TK1 -->|contains| H2["coroutine_handle"]
-        TK2 -->|contains| H3["coroutine_handle"]
-        CB["schedule lambda"] -->|weak_ptr| TB3["TaskBase"]
+        WAIT["WaitGroup::m_waiters"] -->|shared_ptr| TK3["ResumeTicket"]
+        TK1 -->|weak_ptr| TB3["TaskBase"]
+        TK2 -->|weak_ptr| TB4["TaskBase"]
+        TK3 -->|weak_ptr| TB5["TaskBase"]
+        CB["schedule lambda"] -->|shared_ptr| TB6["TaskBase<br/>(resume 期间 addResumes 保护)"]
     end
 
     subgraph Forbid["禁止"]
         X1["IOManager::reset()<br/>handle.destroy()"] -.->|❌ 越权| F1
         X2["Timer::cancel()<br/>handle.destroy()"] -.->|❌ 越权| F1
-        X3["on_complete<br/>捕获 task_base 强引用"] -.->|❌ 闭环| TB3
-        X4["直接 resume 裸 handle<br/>(应用 ResumeTicket 替代)"] -.->|❌ UAF| F1
+        X3["on_complete<br/>捕获 task_base 强引用"] -.->|❌ 闭环| TB6
+        X4["直接 resume 裸 handle<br/>(用 ResumeTicket 替代)"] -.->|❌ UAF| F1
+        X5["try_resume 先 exchange(false)<br/>再 tb.lock()"] -.->|❌ 消费 ticket 却不 resume| TK1
     end
 ```
 
@@ -86,8 +90,8 @@ graph TD
 
     %% 核心桥梁
     TaskBase["TaskBase (纯虚接口)"]
-    TaskModel["TaskModel<T> (类型擦除包装)"]
-    Task["Task<T> (协程句柄持有者)"]
+    TaskModel["TaskModel&lt;T&gt; (类型擦除包装)"]
+    Task["Task&lt;T&gt; (协程句柄持有者)"]
     Promise["promise_type (协程帧内部)"]
 
     %% 状态容器
@@ -96,7 +100,7 @@ graph TD
     LocalQueue["PerThreadQueue (任务队列)"]
 
     %% 关系连线
-    UserCode -- "1. 创建并 schedule(Task<T>)" --> Scheduler
+    UserCode -- "1. 创建并 schedule(Task&lt;T&gt;)" --> Scheduler
     UserCode -- "co_await / 返回值" --> Task
 
     Scheduler -- "2. 提升所有权 makeTaskBase" --> TaskModel
@@ -107,18 +111,20 @@ graph TD
     Scheduler -- "3. 强引用存入" --> RunningList
     RunningList -. "持有 shared_ptr" .-> TaskBase
 
-    TaskModel -- "4. 设置回调 setOnComplete" --> Promise
+    Scheduler -- "4. 设置回调 setOnComplete" --> Promise
+    Scheduler -- "5. 回填 promise.tb = weak_ptr(TaskBase)" --> Promise
 
-    Scheduler -- "5. 投递 lambda 到队列" --> LocalQueue
-    Worker -- "6. 取出 lambda 执行 resume()" --> LocalQueue
+    Scheduler -- "6. 投递 lambda (addResumes(1))" --> LocalQueue
+    Worker -- "7. 取出 lambda 执行 resume() / subResumes(1)" --> LocalQueue
 
-    Worker -- "7. 协程执行完毕, 触发回调" --> Promise
-    Promise -- "8. 将自身转入 finished 并移除 running" --> Scheduler
-    Scheduler -- "9. 强引用存入" --> FinishedList
+    Worker -- "8. 协程执行完毕, 触发回调" --> Promise
+    Promise -- "9. pending_resumes.fetch_add(1) / 回调后 fetch_sub(1)" --> Promise
+    Promise -- "10. 将自身转入 finished 并移除 running" --> Scheduler
+    Scheduler -- "11. 强引用存入" --> FinishedList
     FinishedList -. "持有 shared_ptr" .-> TaskBase
 
-    Worker -- "10. 空闲时 drainFinished" --> Scheduler
-    Scheduler -- "11. 检查 finalizing() == false 则销毁" --> FinishedList
+    Worker -- "12. 空闲时 drainFinished" --> Scheduler
+    Scheduler -- "13. 检查 pendingResumes() == 0 则 markDead() + 销毁" --> FinishedList
 ```
 
 ## 特性

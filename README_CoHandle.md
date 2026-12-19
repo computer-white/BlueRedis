@@ -42,27 +42,53 @@
 ```cpp
 struct ResumeTicket
 {
-    std::coroutine_handle<> m_handle;   // 直接 co_await AsyncIo 的协程，resume 目标
-    std::atomic<bool> m_armed{true};    // 帧外判断权：是否还允许 resume
+    std::weak_ptr<TaskBase> tb;                 // 顶层 TaskBase 的弱引用，用于查帧是否还活着
+    std::coroutine_handle<> m_handle = nullptr; // 被挂起的协程句柄
+    std::atomic<bool> m_armed{false};           // 帧外判断权：是否还允许 resume
 };
+void try_resume(const std::shared_ptr<ResumeTicket> &rt)
+{
+    auto tb = rt->tb.lock();
+    if (!tb || tb->isDead())
+    {
+        BLUE_LOG_WARN(g_logger) << "have not tb or tb was dead";
+        return;
+    }
+
+    if (!rt->m_armed.exchange(false, std::memory_order_acq_rel))
+    {
+        BLUE_LOG_WARN(g_logger) << "m_armed is false";
+        return; // 已经 resume 过，或 AsyncIo 析构时置了 false
+    }
+
+    // BLUE_LOG_INFO(g_logger) << "will to resume handle: " << rt->m_handle.address();
+    tb->addResumes(1);
+    if (rt->m_handle && rt->m_handle.address() && !rt->m_handle.done())
+    {
+        rt->m_handle.resume();
+    }
+    tb->subResumes(1);
+}
 ```
-**并加入try_resume(const std::shared_ptr<ResumeTicket> &rt);函数**，无需增加额外schedule函数，只需包装成`lambda`复用函数即可
+**并加入try_resume(const std::shared_ptr<ResumeTicket> &rt);函数**，`try_resume` 里 `rt->m_handle.resume()`，并注明：`m_handle` 是 `await_suspend` 拿到的当前挂起协程的 `handle`，可能是顶层也可能是子协程；不能用 `tb->resume()` 替代，因为 tb 对应的是顶层 `TaskModel`，恢复它会破坏对称转移语义。
 
 ## 5. `ResumeTicket`：为什么安全？
 
-1. `armed` 在帧外：帧销毁不影响 `ticket` 对象，判断本身不会 UAF；
+1. `armed` 在帧外：帧销毁不影响 `ticket` 对象，`m_armed.exchange` 本身不会 UAF；
 
-2. `exchange` 返回 true 时帧一定活着：`exchange` 返回 true 说明 await_resume 的 store(false) 还没执行，即子协程还没恢复、还挂在 co_await AsyncIo 上，父帧里的 Task<T> 还没进入析构路径。此时 handle.done() / handle.resume() 安全；
+2. `tb.lock()` 失败说明顶层 `TaskModel` 已析构：`m_finishedTasks` 里的 `shared_ptr` 已被 `drainFinished` 移出并 `clear()`，帧已 `destroy()`，直接 return，不碰 handle；
 
-3. `exchange` 返回 false 时完全不碰 handle：子协程已恢复或帧已销毁，`handle` 可能悬垂，但代码不访问它。
+3. `tb->isDead()` 为 true 说明顶层帧已被 `markDead()`：drainFinished 在 pendingResumes() == 0 时 markDead() 后销毁，此时 tb 可能还活着（weak_ptr 尚未失效，因为 clear() 在锁外），但已标记死亡，try_resume 跳过；
 
-4. `resume` 之后 `lambda` 不再碰 handle，子协程 co_return 后 Task<T> 析构帧，发生在 handle 访问之后，没有竞态。
+4. `addResumes(1)` 到 `subResumes(1)` 期间 `pendingResumes() > 0`：`drainFinished` 看到就不销毁顶层帧，`rt->m_handle.resume()` 期间帧一定活着: 顶层帧不销毁 → 子协程 `Task<T>` 不析构 → 子帧不销毁，`m_handle` 指向的帧在 `resume` 期间有效。
+
+5. `resume` 之后 `subResumes(1)`：计数归零，下一轮 `drainFinished` 才可能销毁——此时 `try_resume` 已不再碰 handle，安全。
 
 ## 6. 边界与约束
 
 1. `resume` 目标永远是「直接 `co_await AsyncIo` 的协程」的 `handle`，不是父协程的 `TaskModel`。父协程的 `shared_ptr` 只负责保活链（父帧 → Task<T> → 子帧），不负责 `resume`；
 
-2. 帧保活仍由父帧里的 `Task<T>` 承担，`ticket` 只保证「访问 handle 时帧还没被 Task<T> 析构」，不延长帧生命周期；
+2. `ticket` 持 `weak_ptr<TaskBase>`，本身不延长顶层帧生命周期；但 `try_resume` 在 `resume` 期间 `addResumes(1)/subResumes(1)`，使 `drainFinished` 看到 `pendingResumes() > 0` 而推迟销毁顶层帧——顶层帧不销毁 → 子协程 `Task<T>` 不析构 → 子帧不销毁，tb->resume() 访问的帧在 resume 期间一定有效。
 
 3. 对称转移不受影响：子协程 co_return 后对称转移到 fa（父协程），语义不变；
 
@@ -72,8 +98,8 @@ struct ResumeTicket
 
 1. 新操作返回 AsyncIo`（参考 asyncio.h 里的 Read / AcceptT）`；
 
-2. `await_suspend` 里 auto ticket = std::make_shared<ResumeTicket>(); ticket->m_handle = h; ticket->m_armed.store(true)；
+2. `await_suspend` 里 `auto ticket = std::make_shared<ResumeTicket>();` `ticket->tb = h.promise().tb; ` `ticker->m_handle = h;` `ticket->m_armed.store(true)；`
 
 3. `IOManager::addEvent(fd, event, ticket)`，带超时的再 `addTimer(ms, ..., [ticket]{ try_resume(ticket); })；`
 
-4. 不要把`裸 coroutine_handle 在await_resume中直接同时交给 IOManager 和 定时器`，可能会导致 `UAF`。
+4. 不要把`裸 coroutine_handle` 在 `await_resume` 中直接同时交给 `IOManager` 和定时器，可能会导致 UAF。所有 `resume` 都必须走 `try_resume(ticket)`，不允许裸 `h.resume()`。

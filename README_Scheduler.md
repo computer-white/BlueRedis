@@ -20,6 +20,8 @@
 - `wait_all()` 等待 `m_pending == 0 && m_running == 0 && m_runningTasks.empty()`。
 - **不需要等 `m_finishedTasks` 空**：其中的 `TaskModel` 对应已 `co_return` 的协程，`Task::destroySafe()` 只 `free` 帧内存，局部变量（含子协程 `Task<T>`）在 `co_return` 时已析构，不会回调 `IOManager`。残留的 `TaskModel` 在 `~Scheduler` 成员析构时释放，安全。
 - **必须等 `m_runningTasks` 空**：其中的 `TaskModel` 对应未完成协程，`destroySafe()` 会对未 `done` 的帧执行 `h.destroy()`，析构局部变量可能触发 `~TcpServer` → `IOManager::cancelAll`，此时 `IOManager` 可能已半析构。`notHasRunningTask()` 只查 `m_runningTasks.empty()` 即可。
+- **drainFinished 的销毁判定**：只检查 `pendingResumes() > 0`。队列/定时器还有 `resume` 请求`（addResumes 未 subResumes）`或 `final_suspend` 正在执行`（入口 fetch_add(1)、defer 出口 fetch_sub(1)）`时，都不会销毁帧；`finalizing` 独立标志已删，由`pending_resumes` 统一承担。
+- **析构顺序提示**：`~Scheduler` 析构 `m_finishedTasks` 前要确保定时器线程（IOManager::idle）已停，否则定时器回调里的 `try_resume` 可能与 `~Task → destroySafe()` 竞态。`~IOManager` 应先停定时器线程再析构 `m_finishedTasks`。
 
 ## 🗺️ 调度器数据流向图
 
@@ -38,4 +40,4 @@ graph TD
     G -- 偷取成功 --> E
     F -- 队列非空 --> E
 ```
-> IO 唤醒路径不直接持有裸句柄：`IOManager` / 定时器通过 `shared_ptr<ResumeTicket>` 提交 resume，见 [README_COHANDLE.md](README_COHANDLE.md)。
+> IO 唤醒路径不直接持有裸句柄：`IOManager` / 定时器通过 `shared_ptr<ResumeTicket>` 提交 `resume`。`ResumeTicket` 持 `weak_ptr<TaskBase>`，`try_resume` 里 `tb.lock()` → `isDead()` → `addResumes(1)` → `rt->handle.resume()` → `subResumes(1)`。见 [README_COHANDLE.md](README_COHANDLE.md)。
