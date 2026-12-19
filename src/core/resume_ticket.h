@@ -36,8 +36,8 @@ namespace blue
     // handle 时不能多次 resume
     struct ResumeTicket
     {
-        std::weak_ptr<TaskBase> tb;
-        std::coroutine_handle<> m_handle = nullptr; // 协程句柄
+        std::weak_ptr<TaskBase> tb;                 // 顶层 TaskBase 的弱引用，用于查帧是否还活着
+        std::coroutine_handle<> m_handle = nullptr; // 被挂起的协程句柄
         std::atomic<bool> m_armed{false};           // 协程还是否可以 resume
     };
 
