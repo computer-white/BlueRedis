@@ -17,6 +17,31 @@
 
 namespace
 {
+    struct FdAwaiter
+    {
+        blue::IOManager *iom;
+        int fd;
+        bool await_ready() const noexcept { return false; }
+
+        template <typename Promise>
+        void await_suspend(std::coroutine_handle<Promise> h)
+        {
+            auto resuemTicket = std::make_shared<blue::ResumeTicket>();
+            resuemTicket->m_armed.store(true, std::memory_order_release);
+            resuemTicket->m_handle = h;
+            resuemTicket->tb = h.promise().tb;
+
+            iom->addEvent(fd, blue::IOManager::Event::READ, resuemTicket, nullptr);
+        }
+
+        void await_resume() const noexcept {}
+    };
+
+    FdAwaiter fdawaiter(blue::IOManager *iom, int fd)
+    {
+        return FdAwaiter{iom, fd};
+    }
+
     constexpr auto kLongWait = std::chrono::seconds(5);
 
     template <typename Pred>
@@ -63,40 +88,14 @@ namespace
     blue::Task<void> wait_fd_readable(blue::IOManager *iom, int fd,
                                       std::shared_ptr<std::atomic<bool>> done)
     {
-        // 这里用一个简单的 awaiter:注册 fd,挂起
-        struct FdAwaiter
-        {
-            blue::IOManager *iom;
-            int fd;
-            bool await_ready() const noexcept { return false; }
-            void await_suspend(std::coroutine_handle<> h) const
-            {
-                iom->addEvent(fd, blue::IOManager::Event::READ, h);
-            }
-            void await_resume() const noexcept {}
-        };
-
-        co_await FdAwaiter{iom, fd};
+        co_await fdawaiter(iom, fd);
         done->store(true);
         co_return;
     }
 
     blue::Task<void> wait_fd_counter(blue::IOManager *iom, int fd, std::shared_ptr<std::atomic<int>> counter)
     {
-        // 这里用一个简单的 awaiter:注册 fd,挂起
-        struct FdAwaiter
-        {
-            blue::IOManager *iom;
-            int fd;
-            bool await_ready() const noexcept { return false; }
-            void await_suspend(std::coroutine_handle<> h) const
-            {
-                iom->addEvent(fd, blue::IOManager::Event::READ, h);
-            }
-            void await_resume() const noexcept {}
-        };
-
-        co_await FdAwaiter{iom, fd};
+        co_await fdawaiter(iom, fd);
         counter->fetch_add(1);
         co_return;
     }
