@@ -53,7 +53,6 @@ namespace blue
             struct EventContext
             {
                 Scheduler *scheduler = nullptr;
-                std::coroutine_handle<> handle = nullptr;
                 std::shared_ptr<blue::ResumeTicket> resumeTicket;
                 std::function<void()> cb = nullptr;
                 int thread_id = -1;
@@ -64,14 +63,6 @@ namespace blue
                 void reset()
                 {
                     scheduler = nullptr;
-                    // 注意：handle 不 destroy。
-                    // 协程帧的所有权属于 Task，IOManager 只临时持有引用用于恢复。
-                    // 帧的销毁由 Task::destroySafe() 负责。
-                    // if (handle && handle.address())
-                    // {
-                    //     handle.destroy();
-                    // }
-                    handle = nullptr;
                     resumeTicket = nullptr;
                     cb = nullptr;
                     thread_id = -1;
@@ -118,28 +109,6 @@ namespace blue
          */
         int addEvent(int fd, Event event,
                      std::shared_ptr<blue::ResumeTicket> rt,
-                     std::function<void()> cb = nullptr,
-                     int thread_id = -1);
-
-        /**
-         * @brief 往fd上注册event事件
-         * @param fd 文件句柄
-         * @param event 事件
-         * @param h 协程句柄
-         * @param cd 回调函数
-         * @param thread_id 指定线程id执行
-         * @note thread_id -1 表示优先提交到当前线程队列
-         * @warning 若直接使用提交裸句柄，需要调用方保证：
-         * 1. 该句柄仅被 IOManager 持有，而不同时被调度器或定时器持有
-         * 若无法保证，请使用 ResumeTicket
-         * eg:
-         *      auto resumeTicket = std::make_shared<blue::ResumeTicket>();
-         *      resumeTicket->m_handle = h;
-         *      resumeTicket->m_armed.store(true, std::memory_order_release);
-         *      int tem = iom->addEvent(fd, event, resumeTicket, nullptr);
-         */
-        int addEvent(int fd, Event event,
-                     std::coroutine_handle<> h = nullptr,
                      std::function<void()> cb = nullptr,
                      int thread_id = -1);
 
