@@ -495,17 +495,10 @@ Operating System: Ubuntu 22.04.5 LTS
     Architecture: x86-64
 ```
 # 关闭服务器
-### 1.使用管理员登录进去，输入shutdown
+### 直接按ctrl + c
 ```bash
-    blue@Plus:~/c_projects/newblue$ redis-cli -p 6666
-    127.0.0.1:6666> auth admin123
-    OK
-    127.0.0.1:6666> shutdown
-    "OK - waiting for clients to disconnect"
-    127.0.0.1:6666> exit
-```
-### 2.直接按ctrl + c
     ctrl + c
+```
 
 # 欢迎提交 Issue 和 Pull Request！
 
