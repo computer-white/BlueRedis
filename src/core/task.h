@@ -44,7 +44,7 @@ namespace blue
      */
     struct SubCorroutine
     {
-        std::coroutine_handle<> fa;
+        std::coroutine_handle<> fa{};
 
         bool await_ready() const noexcept { return false; }
 
@@ -108,10 +108,10 @@ namespace blue
     {
         struct promise_type : detail::PromiseReturnValue<T>
         {
-            int thr = -1;
-            std::coroutine_handle<> fa = nullptr; // 父协程句柄
-            std::exception_ptr exception = nullptr;
-            std::function<void()> on_complete = nullptr;
+            int thr{-1};
+            std::coroutine_handle<> fa{}; // 父协程句柄
+            std::exception_ptr exception{};
+            std::function<void()> on_complete{};
             std::atomic<int> pending_resumes{0};
             std::atomic<bool> dead{false};
             std::weak_ptr<TaskBase> tb;
@@ -126,7 +126,7 @@ namespace blue
             SubCorroutine final_suspend() noexcept
             {
                 pending_resumes.fetch_add(1);
-                defer(pending_resumes.fetch_sub(1));    // 用 RAII 确保即使 cb 抛出异常 pending_resumes 也会减一
+                defer(pending_resumes.fetch_sub(1)); // 用 RAII 确保即使 cb 抛出异常 pending_resumes 也会减一
                 if (on_complete)
                 {
                     auto cb = std::move(on_complete);

@@ -51,8 +51,8 @@ namespace blue
     protected:
         struct FuncAndId
         {
-            std::function<void()> cb = nullptr; // 回调函数
-            int threadId = -1;                  // 线程id,被指定执行cb的线程id
+            std::function<void()> cb{}; // 回调函数
+            int threadId{-1};           // 线程id,被指定执行cb的线程id
 
             FuncAndId() = default;
             FuncAndId(std::function<void()> cb, int thr)
@@ -68,7 +68,7 @@ namespace blue
 
         public:
             std::mutex mutex;               // 互斥变量
-            std::condition_variable cv;     // 条件变量
+            std::condition_variable cv{};   // 条件变量
             std::atomic<size_t> pending{0}; // 局部工作队列的计数器
         };
 
@@ -355,7 +355,7 @@ namespace blue
     protected:
         // iomanager需要使用
         std::mutex m_doneMutex;                                      // wait_all用
-        std::condition_variable m_doneCv;                            // wait_all用
+        std::condition_variable m_doneCv{};                          // wait_all用
         std::vector<std::unique_ptr<blue::Mthread>> m_workers;       // 工作线程
         std::vector<std::unique_ptr<PerThreadQueue>> m_threadQueues; // 工作线程任务队列
         std::atomic<size_t> m_pending{0};                            // 全局队列任务计数
@@ -363,11 +363,11 @@ namespace blue
         std::atomic<bool> m_stopping{false};                         // 是否主动停止调度器
 
     private:
-        size_t m_threadCount;             // 线程数量
-        std::atomic<bool> m_stop{true};   // 调度器处于停止状态或开启状态
-        std::mutex m_Schemutex;           // 互斥变量
-        std::condition_variable m_Schecv; // 条件变量
-        std::deque<FuncAndId> m_queue;    // 全局任务队列
+        size_t m_threadCount{0};            // 线程数量
+        std::atomic<bool> m_stop{true};     // 调度器处于停止状态或开启状态
+        std::mutex m_Schemutex;             // 互斥变量
+        std::condition_variable m_Schecv{}; // 条件变量
+        std::deque<FuncAndId> m_queue;      // 全局任务队列
 
         std::mutex m_runningMutex;
         std::list<std::shared_ptr<blue::TaskBase>> m_runningTasks; // 持有顶层 Task 直到完成/清理

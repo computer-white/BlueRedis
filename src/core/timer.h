@@ -88,13 +88,13 @@ namespace blue
                                                    TimerManager *manager);
 
     private:
-        TimerManager *m_manager = nullptr;        // Timer管理者指针
-        uint64_t m_ms = 0;                        // 定时周期
-        bool m_recurring = false;                 // 是否是循环定时器
-        int m_thr = -1;                           // 指定线程
-        TimePoint m_expire;                       // 过期时间点
-        std::shared_ptr<blue::ResumeTicket> m_rt; // 协程句柄的包装
-        std::function<void()> m_cb;               // CallBack函数
+        TimerManager *m_manager{};                  // Timer管理者指针
+        uint64_t m_ms{};                            // 定时周期
+        bool m_recurring{false};                    // 是否是循环定时器
+        int m_thr{-1};                              // 指定线程
+        TimePoint m_expire;                         // 过期时间点
+        std::shared_ptr<blue::ResumeTicket> m_rt{}; // 协程句柄的包装
+        std::function<void()> m_cb{};               // CallBack函数
 
         // 自定义比较器
         struct Comparator

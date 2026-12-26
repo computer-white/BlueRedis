@@ -315,7 +315,7 @@ namespace blue
 
     bool TimerManager::detectClockRollover(Timer::TimePoint now_time)
     {
-        bool rollover = false;
+        bool rollover{false};
         if (now_time < m_previousTime &&
             now_time < (m_previousTime - std::chrono::milliseconds(60 * 60 * 1000)))
         {
