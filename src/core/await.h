@@ -49,8 +49,8 @@ namespace blue
         template <typename Promise>
         void await_suspend(std::coroutine_handle<Promise> h)
         {
-            int thr = h.promise().thr;
-            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
+            int thr{h.promise().thr};
+            auto resumeTicket{std::make_shared<blue::ResumeTicket>()};
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
@@ -80,8 +80,8 @@ namespace blue
         template <typename Promise>
         void await_suspend(std::coroutine_handle<Promise> h)
         {
-            int thr = h.promise().thr;
-            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
+            int thr{h.promise().thr};
+            auto resumeTicket{std::make_shared<blue::ResumeTicket>()};
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
