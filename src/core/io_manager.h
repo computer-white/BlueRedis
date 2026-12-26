@@ -52,10 +52,10 @@ namespace blue
         {
             struct EventContext
             {
-                Scheduler *scheduler = nullptr;
+                Scheduler *scheduler{};
                 std::shared_ptr<blue::ResumeTicket> resumeTicket;
-                std::function<void()> cb = nullptr;
-                int thread_id = -1;
+                std::function<void()> cb{};
+                int thread_id{-1};
 
                 /**
                  * @brief 重置
@@ -76,8 +76,8 @@ namespace blue
             std::mutex mutex;
             EventContext read;
             EventContext write;
-            int fd = -1;
-            Event m_events = Event::NONE;
+            int fd{-1};
+            Event m_events{Event::NONE};
         };
 
         /**
@@ -176,8 +176,8 @@ namespace blue
 
     private:
         mutable std::shared_mutex m_Iommutex;                             // 互斥变量
-        int m_epfd = -1;                                                  // epoll句柄
-        int m_eventfd = -1;                                               // 使用 eventfd,来唤醒epoll_wait
+        int m_epfd{-1};                                                   // epoll句柄
+        int m_eventfd{-1};                                                // 使用 eventfd,来唤醒epoll_wait
         std::atomic<size_t> m_pendingEventCounts{0};                      // epoll事件计数
         std::unordered_map<int, std::unique_ptr<FdContext>> m_fdContexts; // 句柄字典
 

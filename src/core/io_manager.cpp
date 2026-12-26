@@ -74,10 +74,10 @@ namespace blue
         //                         << " has_handle: " << (ctx.handle != nullptr)
         //                         << " has_cb: " << (ctx.cb != nullptr);
 
-        Scheduler *scheduler = ctx.scheduler;
-        std::function<void()> cb = std::move(ctx.cb);
-        auto rt = ctx.resumeTicket;
-        int thread_id = ctx.thread_id;
+        Scheduler *scheduler{ctx.scheduler};
+        std::function<void()> cb{std::move(ctx.cb)};
+        auto rt{ctx.resumeTicket};
+        int thread_id{ctx.thread_id};
 
         if (scheduler)
         {
@@ -175,7 +175,7 @@ namespace blue
         }
 
         // 获取或创建 FdContext
-        FdContext *fd_ctx = nullptr;
+        FdContext *fd_ctx{};
 
         {
             std::shared_lock<std::shared_mutex> read_lock(m_Iommutex);
@@ -283,7 +283,7 @@ namespace blue
         }
 
         // 获取或创建 FdContext
-        FdContext *fd_ctx = nullptr;
+        FdContext *fd_ctx{};
 
         {
             std::shared_lock<std::shared_mutex> read_lock(m_Iommutex);
