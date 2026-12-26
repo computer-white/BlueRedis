@@ -55,8 +55,8 @@ namespace blue
         OriginFunc func;
         std::tuple<Args...> io_args;
         uint64_t timeout_ms = 0;
-        bool has_timer = false;
-        ssize_t ret = -1;
+        bool has_timer{false};
+        ssize_t ret{-1};
         Timer::TimerPtr timer;
         std::shared_ptr<AsyncIoState> state;
         int old_error = 0;
@@ -102,7 +102,7 @@ namespace blue
         template <typename Promise>
         std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> h)
         {
-            auto *iom = IOManager::GetThis();
+            auto *iom{IOManager::GetThis()};
             if (!iom)
             {
                 BLUE_LOG_ERROR(xx::g_logger) << "not have iom";
@@ -111,7 +111,7 @@ namespace blue
                 return h;
             }
 
-            auto resumeTicket = std::make_shared<blue::ResumeTicket>();
+            auto resumeTicket{std::make_shared<blue::ResumeTicket>()};
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_handle = h;
             resumeTicket->m_armed.store(true, std::memory_order_release);
@@ -119,7 +119,7 @@ namespace blue
             state = std::make_shared<AsyncIoState>();
             state->event_added.store(true, std::memory_order_release);
 
-            int thr = h.promise().thr;
+            int thr{h.promise().thr};
 
             int tem = iom->addEvent(fd, event, resumeTicket, nullptr, thr);
             if (tem)
