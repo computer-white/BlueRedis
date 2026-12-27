@@ -17,6 +17,7 @@ namespace blue
             using Ret = std::invoke_result_t<F &, HttpContext &>;
             if constexpr (std::is_void_v<Ret>)
             {
+                // 同步 void
                 return [f = std::forward<F>(f)](HttpContext &c) -> Task<void>
                 {
                     f(c);
@@ -25,13 +26,24 @@ namespace blue
             }
             else if constexpr (std::is_same_v<Ret, Task<void>>)
             {
+                // 异步 Task<void>
                 return AsyncFunc(std::forward<F>(f));
             }
-            else    // Ret 是 Task<U>，U 非 void
+            else if constexpr (blue::is_task_v<Ret>) // Ret 是 Task<U>，U 非 void
             {
+                // 异步 Task<U>
                 return [f = std::forward<F>(f)](HttpContext &c) -> Task<void>
                 {
                     co_await f(c);
+                    co_return;
+                };
+            }
+            else
+            {
+                // 同步返回非 void（int/string/...），丢弃返回值
+                return [f = std::forward<F>(f)](HttpContext &c) -> Task<void>
+                {
+                    (void)f(c);
                     co_return;
                 };
             }
@@ -40,11 +52,11 @@ namespace blue
         class MiddlewareChain
         {
         public:
-            void Use(AsyncFunc& af)
+            void Use(AsyncFunc &af)
             {
                 m_middlewares.push_back(af);
             }
-            
+
             template <typename F>
             void Use(F &&mw)
             {
@@ -52,7 +64,7 @@ namespace blue
             }
 
             template <typename... Args>
-            void UseMul(Args&& ...args)
+            void UseMul(Args &&...args)
             {
                 (this->Use(std::forward<Args>(args)), ...);
             }
@@ -91,13 +103,14 @@ namespace blue
                 {
                     auto mw = m_middlewares[m_index++];
                     co_await mw(*m_ctx);
-                    co_return;  // 中间件自决：调 Next 继续，不调用 Next 就是短路
+                    co_return; // 中间件自决：调 Next 继续，不调用 Next 就是短路
                 }
-                
+
                 // 3. exec handle
                 co_await execFinal();
                 co_return;
             }
+
         private:
             Task<void> execFinal()
             {
