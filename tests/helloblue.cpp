@@ -29,14 +29,13 @@ blue::Task<void> LoggerMw(blue::http::HttpContext &ctx)
     co_return;
 }
 
-void AuthMw(blue::http::HttpContext &ctx)
+blue::Task<void> AuthMw(blue::http::HttpContext &ctx)
 {
     auto token = ctx.Request()->getHeader("Authorization");
     if (token == "Bearer valid-token")
     {
-        // 通过：Abort → 链跳到 final 执行用户 Handle
-        ctx.Abort();
-        return; // 同步函数，直接 return
+        co_await ctx.Next();
+        co_return;
     }
     // 失败：设响应 + MarkResponse + Abort → 不执行 Handle
     ctx.Response()->setStatus(blue::http::HttpStatus::UNAUTHORIZED);
