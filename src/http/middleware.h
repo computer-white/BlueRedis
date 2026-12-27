@@ -23,7 +23,7 @@ namespace blue
                     co_return;
                 };
             }
-            else if constexpr (std::is_same_v<Ret, Task<void>)
+            else if constexpr (std::is_same_v<Ret, Task<void>>)
             {
                 return AsyncFunc(std::forward<F>(f));
             }
@@ -33,7 +33,7 @@ namespace blue
                 {
                     co_await f(c);
                     co_return;
-                }
+                };
             }
         }
 
@@ -68,6 +68,7 @@ namespace blue
                 co_await Next();
             }
 
+            // Next 洋葱模型：中间件自己调 ctx.Next() 推进，Next 不自动推进
             Task<void> Next()
             {
                 if (!m_ctx)
@@ -75,48 +76,39 @@ namespace blue
                     co_return;
                 }
 
-                bool exit = co_await execFinal();
-                if (exit)
+                // 1. abort
+                if (m_ctx->Aborted())
                 {
+                    if (!m_ctx->HasResponse())
+                    {
+                        co_await execFinal();
+                    }
                     co_return;
                 }
 
-                // exec middleWare
+                // 2. exec middleWare
                 if (m_index < m_middlewares.size())
                 {
                     auto mw = m_middlewares[m_index++];
                     co_await mw(*m_ctx);
-                    // maybe aborted
-                    bool exit = co_await execFinal();
-                    if (exit)
-                    {
-                        co_return;
-                    }
-                    co_return;  // 不调用 Next 或 Abort 就是短路
+                    co_return;  // 中间件自决：调 Next 继续，不调用 Next 就是短路
                 }
                 
-                if (m_final)   // exec handle
-                {
-                    auto f = std::move(m_final);
-                    m_final = nullptr;
-                    co_await f(*m_ctx);
-                }
+                // 3. exec handle
+                co_await execFinal();
                 co_return;
             }
         private:
-            Task<bool> execFinal()
+            Task<void> execFinal()
             {
-                if (m_ctx->Aborted())
+                if (!m_final)
                 {
-                    if (!m_ctx->HasResponse() && m_final)
-                    {
-                        auto f = std::move(m_final);
-                        m_final = nullptr;
-                        co_await f(*m_ctx);
-                        co_return true;
-                    }
+                    co_return;
                 }
-                co_return false;
+                auto f = std::move(m_final);
+                m_final = nullptr;
+                co_await f(*m_ctx);
+                co_return;
             }
 
         private:
