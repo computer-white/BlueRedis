@@ -44,7 +44,6 @@ namespace blue
         {
         public:
             using HttpServerPtr = std::shared_ptr<HttpServer>;
-            using Handle = std::function<void(HttpContext&)>;
 
         public:
             /**
@@ -61,42 +60,52 @@ namespace blue
              * @param path 路径
              * @param Handle 回调函数
              */
-            void Get(const std::string &path, Handle handle) { Register(HttpMethod::GET, path, handle); }
+            template <typename F>
+            void Get(const std::string &path, F &&handle) { RegisterImpl(HttpMethod::GET, path, ToAsync(std::forward<F>(handle))); }
 
             /**
              * @brief POST
              * @param path 路径
              * @param Handle 回调函数
              */
-            void Post(const std::string &path, Handle handle) { Register(HttpMethod::POST, path, handle); }
+            template <typename F>
+            void Post(const std::string &path, F &&handle) { RegisterImpl(HttpMethod::POST, path, ToAsync(std::forward<F>(handle))); }
 
             /**
              * @brief PUT
              * @param path 路径
              * @param Handle 回调函数
              */
-            void Put(const std::string &path, Handle handle) { Register(HttpMethod::PUT, path, handle); }
+            template <typename F>
+            void Put(const std::string &path, F &&handle) { RegisterImpl(HttpMethod::PUT, path, ToAsync(std::forward<F>(handle))); }
 
             /**
              * @brief DELETE
              * @param path 路径
              * @param Handle 回调函数
              */
-            void Delete(const std::string &path, Handle handle) { Register(HttpMethod::DELETE, path, handle); }
+            template <typename F>
+            void Delete(const std::string &path, F &&handle) { RegisterImpl(HttpMethod::DELETE, path, ToAsync(std::forward<F>(handle))); }
 
             /**
              * @brief PATCH
              * @param path 路径
              * @param Handle 回调函数
              */
-            void Patch(const std::string &path, Handle handle) { Register(HttpMethod::PATCH, path, handle); }
+            template <typename F>
+            void Patch(const std::string &path, F &&handle) { RegisterImpl(HttpMethod::PATCH, path, ToAsync(std::forward<F>(handle))); }
 
             /**
              * @brief 注册
+             * @param method 方法
              * @param path 路径
-             * @param Handle 回调函数
+             * @param handle 回调函数
              */
-            void Register(HttpMethod method, const std::string &path, Handle handle);
+            template <typename F>
+            void Register(HttpMethod method, const std::string &path, F &&handle)
+            {
+                RegisterImpl(method, path, ToAsync(std::forward<F>(handle)));
+            }
 
             /**
              * @brief 关闭服务器
@@ -116,7 +125,7 @@ namespace blue
              * @brief 注册多个中间件
              */
             template <typename... Args>
-            void UseMul(Args&& ...args)
+            void UseMul(Args &&...args)
             {
                 (this->Use(std::forward<Args>(args)), ...);
             }
@@ -135,6 +144,9 @@ namespace blue
              * @param port 需要被设置的port
              */
             void setIpAndPort(blue::IPAddress::IPAddressPtr address, std::string &ip, std::string &port);
+
+        private:
+            void RegisterImpl(HttpMethod method, const std::string &path, AsyncFunc handle);
 
         private:
             bool m_keepAlive;

@@ -74,7 +74,7 @@ namespace blue
             return true;
         }
 
-        void HttpServer::Register(HttpMethod method, const std::string &path, Handle handle)
+        void HttpServer::RegisterImpl(HttpMethod method, const std::string &path, AsyncFunc handle)
         {
             if (path.back() == '*')
             {
@@ -155,8 +155,8 @@ namespace blue
                 }
 
                 // 设置最后的用户 Handle
-                chain.SetFinal([this](HttpContext &c) -> void
-                               { m_router->handle(c); });
+                chain.SetFinal([this](HttpContext &c) -> Task<void>
+                               { co_await m_router->handle(c); });
 
                 // 开始运行 Chain
                 co_await chain.Run(*ctx);
