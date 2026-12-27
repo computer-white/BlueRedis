@@ -32,6 +32,7 @@
 #include <type_traits>
 #include <functional>
 #include <atomic>
+#include <type_traits>
 #include "src/util/defer.h"
 
 namespace blue
@@ -248,6 +249,17 @@ namespace blue
             h.destroy();
         }
     };
+
+    template <typename T>
+    struct is_task : std::false_type
+    {
+    };
+    template <typename T>
+    struct is_task<Task<T>> : std::true_type
+    {
+    };
+    template <typename T>
+    inline constexpr bool is_task_v = is_task<std::decay_t<T>>::value;
 
     /**
      * @brief 把 Task<T> move 进 TaskBase 的 shared_ptr，供调度器类型擦除持有
