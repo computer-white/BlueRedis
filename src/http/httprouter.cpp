@@ -28,9 +28,10 @@ namespace blue
         {
         }
 
-        void FunctionRouter::handle(HttpContext &ctx)
+        Task<void> FunctionRouter::handle(HttpContext &ctx)
         {
-            m_cb(ctx);
+            co_await m_cb(ctx);
+            co_return;
         }
 
         RouterDispatch::RouterDispatch()
@@ -38,49 +39,37 @@ namespace blue
             m_default.reset(new NotFoundRouter());
         }
 
-        void RouterDispatch::handle(HttpContext &ctx)
+        Task<void> RouterDispatch::handle(HttpContext &ctx)
         {
             auto request = ctx.Request();
             auto router = matchRouter(request->getMethod(), request->getPath());
             if (router)
             {
-                return router->handle(ctx);
+                co_await router->handle(ctx);
             }
-            return;
+            co_return;
         }
 
         void RouterDispatch::addRouter(HttpMethod method, const std::string &path, std::shared_ptr<Router> router)
         {
-            std::unordered_map<std::string, std::shared_ptr<Router>> tem;
-            tem[path] = router;
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_pinpointRouter[method] = tem;
+            m_pinpointRouter[method][path] = router;
         }
 
         void RouterDispatch::addRouter(HttpMethod method, const std::string &path, FunctionRouter::CallBack cb)
         {
-            auto router = std::make_shared<FunctionRouter>(cb);
-            std::unordered_map<std::string, std::shared_ptr<Router>> tem;
-            tem[path] = router;
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_pinpointRouter[method] = tem;
+            addRouter(method, path, std::make_shared<FunctionRouter>(std::move(cb)));
         }
 
         void RouterDispatch::addBlurRouter(HttpMethod method, const std::string &path, std::shared_ptr<Router> router)
         {
-            std::unordered_map<std::string, std::shared_ptr<Router>> tem;
-            tem[path] = router;
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_blurRouter[method] = tem;
+            m_blurRouter[method][path] = router;
         }
 
         void RouterDispatch::addBlurRouter(HttpMethod method, const std::string &path, FunctionRouter::CallBack cb)
         {
-            auto router = std::make_shared<FunctionRouter>(cb);
-            std::unordered_map<std::string, std::shared_ptr<Router>> tem;
-            tem[path] = router;
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_blurRouter[method] = tem;
+            addBlurRouter(method, path, std::make_shared<FunctionRouter>(std::move(cb)));
         }
 
         void RouterDispatch::delRouter(HttpMethod method)
@@ -113,7 +102,7 @@ namespace blue
             {
                 return;
             }
-            auto pathRouter = it->second;
+            auto &pathRouter = it->second;
             auto pathit = pathRouter.find(path);
             if (pathit == pathRouter.end())
             {
@@ -130,7 +119,7 @@ namespace blue
             {
                 return;
             }
-            auto pathRouter = it->second;
+            auto &pathRouter = it->second;
             auto pathit = std::find_if(pathRouter.begin(), pathRouter.end(), [p = path](const auto &u)
                                        { return !(fnmatch(u.first.c_str(), p.c_str(), 0)); });
             if (pathit == pathRouter.end())
@@ -169,7 +158,7 @@ namespace blue
             return m_default;
         }
 
-        void NotFoundRouter::handle(HttpContext &ctx)
+        Task<void> NotFoundRouter::handle(HttpContext &ctx)
         {
             static const char *page_404 =
                 "<html>\r\n"
@@ -227,7 +216,7 @@ namespace blue
             response->setHeader("Content-Type", "text/html");
             response->setHeader("Content-Length", std::to_string(strlen(page_404)));
             response->setBody(page_404);
-            return;
+            co_return;
         }
     }
 }
