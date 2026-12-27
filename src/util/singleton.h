@@ -35,6 +35,29 @@ namespace blue
         N : 代表版本号
     */
 
+    template <class T, class X = void, int N = 0>
+    class SingleTonRef
+    {
+    public:
+        static T &GetInstance()
+        {
+            static T t;
+            return t;
+        }
+    };
+
+    template <class T, class X = void, int N = 0>
+    class SingleTonRefWithPa
+    {
+    public:
+        template <typename... Args>
+        static T &GetInstance(Args &&...args)
+        {
+            static T t(std::forward<Args>(args)...);
+            return t;
+        }
+    };
+
     // 不带参数单例返回裸指针
     template <class T, class X = void, int N = 0>
     class SingleTon
