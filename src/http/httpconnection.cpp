@@ -431,7 +431,7 @@ namespace blue
                 co_return nullptr;
             }
             // 更新可用的连接数
-            m_total -= invalid_conn.size();
+            m_total.fetch_sub(invalid_conn.size(), std::memory_order_acq_rel);
             for (auto i : invalid_conn)
             {
                 delete i;

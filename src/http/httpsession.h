@@ -87,7 +87,8 @@ namespace blue
             bool checkEncoding(const std::string &encoding, const char *tem);
 
         private:
-            bool m_isFinish = false;
+            // bool m_isFinish = false;
+            std::atomic<bool> m_isFinish{false};
             SocketStream::SocketStreamPtr m_stream;
         };
     }

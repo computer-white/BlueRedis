@@ -41,11 +41,11 @@ namespace blue
 
         Task<HttpSession::ReturnType> HttpSession::recvRequest()
         {
-            m_isFinish = false;
+            m_isFinish.store(false, std::memory_order_release);
             auto parser = Parser::CreateHttpRequestParser();
             parser->on_MessageComplate([this](blue::http::HttpRequest::HttpRequestPtr ptr) -> int
                                        {
-                m_isFinish = true;
+                m_isFinish.store(true, std::memory_order_release);
                 return 0; });
             parser->Init();
             std::vector<char> vec_data(s_http_request_buffer_size.load(std::memory_order_acquire));
@@ -89,7 +89,7 @@ namespace blue
                                              << "error_reason: " << parser->getErrorReason();
                     co_return {HttpSession::RecvStatus::ERROR, nullptr};
                 }
-                if (m_isFinish)
+                if (m_isFinish.load(std::memory_order_acquire))
                 {
                     co_return {HttpSession::RecvStatus::OK, parser->getData()};
                 }

@@ -53,21 +53,24 @@ namespace blue
             this->closeAllFds();
 
             // 关闭已经成功连接的 socket fd
-            for (auto wptr : m_clients)
             {
-                if (wptr.expired())
+                std::lock_guard<std::mutex> lock(m_mutex);
+                for (auto wptr : m_clients)
                 {
-                    continue;
+                    if (wptr.expired())
+                    {
+                        continue;
+                    }
+                    auto ptr = wptr.lock();
+                    if (ptr)
+                    {
+                        ptr->cancelAll();
+                        ptr->shutdown(SHUT_RDWR);
+                        ptr->close();
+                    }
                 }
-                auto ptr = wptr.lock();
-                if (ptr)
-                {
-                    ptr->cancelAll();
-                    ptr->shutdown(SHUT_RDWR);
-                    ptr->close();
-                }
+                m_clients.clear();
             }
-            m_clients.clear();
             return true;
         }
 
@@ -78,12 +81,15 @@ namespace blue
                 m_router->addBlurRouter(method, path, handle);
                 return;
             }
-            m_router->addBlurRouter(method, path, handle);
+            m_router->addRouter(method, path, handle);
         }
 
         Task<void> HttpServer::handleClient(MSocket::MSocketPtr sock)
         {
-            m_clients.push_back(sock);
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_clients.push_back(sock);
+            }
             auto remoteAddress = std::dynamic_pointer_cast<IPAddress>(sock->getRemoteAddress());
             auto localAddress = std::dynamic_pointer_cast<IPAddress>(sock->getLocalAddress());
             setIpAndPort(remoteAddress, m_remoteIP, m_remotePort);
@@ -173,6 +179,17 @@ namespace blue
 
             session->close();
             this->subConnection();
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_clients.erase(
+                    std::remove_if(m_clients.begin(), m_clients.end(),
+                                   [&](const MSocket::MSocketWPtr &wc)
+                                   {
+                                       auto sp = wc.lock();
+                                       return !sp || sp == sock;
+                                   }),
+                    m_clients.end());
+            }
             co_return;
         }
 

@@ -23,15 +23,28 @@ namespace blue
                     co_return;
                 };
             }
-            else
+            else if constexpr (std::is_same_v<Ret, Task<void>)
             {
                 return AsyncFunc(std::forward<F>(f));
+            }
+            else    // Ret 是 Task<U>，U 非 void
+            {
+                return [f = std::forward<F>(f)](HttpContext &c) -> Task<void>
+                {
+                    co_await f(c);
+                    co_return;
+                }
             }
         }
 
         class MiddlewareChain
         {
         public:
+            void Use(AsyncFunc& af)
+            {
+                m_middlewares.push_back(af);
+            }
+            
             template <typename F>
             void Use(F &&mw)
             {
@@ -62,6 +75,12 @@ namespace blue
                     co_return;
                 }
 
+                bool exit = co_await execFinal();
+                if (exit)
+                {
+                    co_return;
+                }
+
                 // exec middleWare
                 if (m_index < m_middlewares.size())
                 {
@@ -73,8 +92,10 @@ namespace blue
                     {
                         co_return;
                     }
+                    co_return;  // 不调用 Next 或 Abort 就是短路
                 }
-                else if (m_final)   // exec handle
+                
+                if (m_final)   // exec handle
                 {
                     auto f = std::move(m_final);
                     m_final = nullptr;

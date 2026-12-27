@@ -146,6 +146,7 @@ namespace blue
             std::atomic<bool> m_shutdown{false};
 
         private:
+            std::mutex m_mutex;
             std::vector<MSocket::MSocketWPtr> m_clients;
             std::vector<AsyncFunc> m_middlewares;
         };
