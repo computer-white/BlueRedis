@@ -731,7 +731,8 @@ namespace blue
             {
                 break;
             }
-            clearFinishedTasks();
+            // 仅让 run 循环中的空闲线程去清理
+            // clearFinishedTasks();
             m_doneCv.wait_for(lock, std::chrono::milliseconds(10));
         }
         clearFinishedTasks();

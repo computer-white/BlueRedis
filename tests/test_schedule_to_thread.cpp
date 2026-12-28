@@ -17,7 +17,7 @@ public:
     blue::Task<void> worker(int id)
     {
         EXPECT_EQ(id, blue::IOManager::GetThreadIndex());
-        co_await blue::sleepFor(1);
+        co_await blue::sleepForMs(500);
         EXPECT_EQ(id, blue::IOManager::GetThreadIndex());
         EXPECT_EQ(thread_count, blue::IOManager::GetThreadCount());
         co_return;
@@ -32,7 +32,7 @@ public:
 
     blue::Task<void> worker_with_waitGroup(int id, std::shared_ptr<blue::WaitGroup> wg)
     {
-        co_await blue::sleepFor(1);
+        co_await blue::sleepForMs(500);
         EXPECT_EQ(id, blue::IOManager::GetThreadIndex());
         EXPECT_EQ(thread_count, blue::IOManager::GetThreadCount());
         wg->Done();
