@@ -16,20 +16,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 /**
- * @file httpservlet.h
+ * @file httprouter.h
  * @brief http servlet模块,用于url路由，根据不同url返回不同响应
  * @author blue
  * @email homeheyang@outlook.com
  * @date 2026.5.14
  * @copyright Copyright (c) 2026年 blue
  */
-#ifndef BLUE_HTTP_HTTPSERVLET_H
-#define BLUE_HttP_HTTPSERVLET_H
+#ifndef BLUE_HTTP_HTTPROUTER_H
+#define BLUE_HttP_HTTPROUTER_H
 #include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <algorithm>
+#include <map>
+#include <mutex>
 #include "src/http/httpcontext.h"
 #include "src/http/http.h"
 #include "src/http/httpsession.h"
@@ -39,6 +42,89 @@ namespace blue
 {
     namespace http
     {
+        void Set404(HttpContext &ctx);
+
+        struct RoutePattern
+        {
+            std::string raw;
+            // {段文本, 是否是参数}
+            std::vector<std::pair<std::string, bool>> segments;
+
+            static RoutePattern Parse(const std::string &pattern)
+            {
+                RoutePattern rp;
+                rp.raw = pattern;
+                auto parts = Split(pattern);
+                for (auto &seg : parts)
+                {
+                    if (!seg.empty() && seg[0] == ':')
+                    {
+                        rp.segments.emplace_back(seg.substr(1), true);
+                    }
+                    else
+                    {
+                        rp.segments.emplace_back(seg, false);
+                    }
+                }
+                return rp;
+            }
+
+            bool Match(const std::string &path, std::map<std::string, std::string> &params) const
+            {
+                auto parts = Split(path);
+                if (parts.size() != segments.size())
+                {
+                    return false;
+                }
+                params.clear();
+                for (size_t i{}; i < parts.size(); i++)
+                {
+                    const auto &[text, isParam] = segments[i];
+                    if (isParam)
+                    {
+                        if (parts[i].empty())
+                        {
+                            return false;
+                        }
+                        params[text] = parts[i]; // id: 1
+                    }
+                    else if (text != parts[i])
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+        private:
+            static std::vector<std::string> Split(const std::string &s, char delim = '/')
+            {
+                std::vector<std::string> out;
+                std::string curr;
+                for (const char &c : s)
+                {
+                    if (c == delim)
+                    {
+                        if (curr.empty())
+                        {
+                            continue;
+                        }
+                        out.push_back(curr);
+                        curr.clear();
+                    }
+                    else
+                    {
+                        curr += c;
+                    }
+                }
+                if (!curr.empty())
+                {
+                    out.push_back(curr);
+                }
+                return out;
+            }
+        };
+
         class Router
         {
         public:
@@ -52,14 +138,14 @@ namespace blue
              * @brief 关键函数,实现对request中url的路由后选择合适的子类进行处理
              * @param ctx HttpContext
              */
-            virtual Task<void> handle(HttpContext& ctx) = 0;
+            virtual Task<void> handle(HttpContext &ctx) = 0;
         };
 
         class FunctionRouter : public Router
         {
         public:
             using FunctionRouterPtr = std::shared_ptr<FunctionRouter>;
-            using CallBack =std::function<Task<void>(HttpContext &)>;
+            using CallBack = std::function<Task<void>(HttpContext &)>;
 
         public:
             /**
@@ -72,7 +158,7 @@ namespace blue
              * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
              * @param ctx HttpContext
              */
-            virtual Task<void> handle(HttpContext&) override;
+            virtual Task<void> handle(HttpContext &) override;
 
         private:
             CallBack m_cb;
@@ -85,6 +171,10 @@ namespace blue
             using PathRouter = std::unordered_map<std::string, std::shared_ptr<Router>>;
             using MethodRouter = std::map<HttpMethod, PathRouter>;
 
+            using BlurEntry = std::pair<RoutePattern, std::shared_ptr<Router>>;
+            using BlurPathRouter = std::vector<BlurEntry>;
+            using BlurMethodRouter = std::map<HttpMethod, BlurPathRouter>;
+
         public:
             /**
              * @brief 实现对url的精准和模糊匹配并派遣相应处理的Router
@@ -95,7 +185,7 @@ namespace blue
              * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
              * @param ctx HttpContext
              */
-            virtual Task<void> handle(HttpContext&) override;
+            virtual Task<void> handle(HttpContext &) override;
 
             /**
              * @brief 添加 method 方法 对应的精准 path 的 router
@@ -139,9 +229,10 @@ namespace blue
 
             /**
              * @brief 找出匹配 method 方法对应的 path 的 router
-             * @note 优先匹配精准
+             * @param outParams 输出：匹配到的路径参数（如 :id）
+             * @note 优先匹配精准，其次模板
              */
-            std::shared_ptr<Router> matchRouter(HttpMethod method, const std::string &path);
+            std::shared_ptr<Router> matchRouter(HttpMethod method, const std::string &path, std::map<std::string, std::string> *outParams = nullptr);
 
             /**
              * @brief 获取默认处理servlet智能指针
@@ -158,7 +249,7 @@ namespace blue
         private:
             std::mutex m_mutex;
             MethodRouter m_pinpointRouter; // 精准匹配
-            MethodRouter m_blurRouter;     // 模糊匹配
+            BlurMethodRouter m_blurRouter; // 模糊匹配
             std::shared_ptr<Router> m_default;
         };
 
@@ -174,7 +265,7 @@ namespace blue
              * @brief 关键函数,实现对request中url的路由后传递给用户设置的回调函数中进行处理
              * @param ctx HttpContext
              */
-            virtual Task<void> handle(HttpContext&) override;
+            virtual Task<void> handle(HttpContext &) override;
         };
     }
 }

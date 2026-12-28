@@ -68,7 +68,7 @@ namespace blue
 #undef XX
         };
 
-        static const std::unordered_map<std::string, HttpMethod> s_method_map = {
+        static const std::unordered_map<std::string_view, HttpMethod> s_method_map = {
 #define XX(num, name, string) {#string, HttpMethod::name},
             BLUE_HTTP_METHOD_MAP(XX)
 #undef XX

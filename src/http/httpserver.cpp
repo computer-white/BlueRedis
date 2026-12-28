@@ -76,7 +76,7 @@ namespace blue
 
         void HttpServer::RegisterImpl(HttpMethod method, const std::string &path, AsyncFunc handle)
         {
-            if (path.back() == '*')
+            if (path.back() == '*' || path.find(':'))
             {
                 m_router->addBlurRouter(method, path, handle);
                 return;

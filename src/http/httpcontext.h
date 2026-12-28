@@ -2,6 +2,7 @@
 #include <vector>
 #include <functional>
 #include <memory>
+#include <map>
 #include "src/core/task.h"
 #include "src/http/http.h" // 按你的实际头文件调整
 
@@ -19,6 +20,22 @@ namespace blue
             HttpContext(HttpRequest::HttpRequestPtr req,
                         HttpResponse::HttpResponsePtr resp)
                 : m_req(std::move(req)), m_resp(std::move(resp)) {}
+            
+            void SetPathParams(std::map<std::string, std::string> params)
+            {
+                m_pathParams = std::move(params);
+            }
+
+            std::string Param(const std::string &key) const
+            {
+                auto it = m_pathParams.find(key);
+                return it == m_pathParams.end() ? std::string{} : it->second;
+            }
+
+            const std::map<std::string, std::string> &PathParams() const
+            {
+                return m_pathParams;
+            }
 
             /**
              * @brief 获取 httpRequestPtr
@@ -61,11 +78,12 @@ namespace blue
             void MarkResponse() { m_hasResponse = true; }
 
         private:
+            std::map<std::string, std::string> m_pathParams;
             HttpRequest::HttpRequestPtr m_req;
             HttpResponse::HttpResponsePtr m_resp;
-            MiddlewareChain *m_chain = nullptr;
-            bool m_aborted = false;
-            bool m_hasResponse = false;
+            MiddlewareChain *m_chain{};
+            bool m_aborted{false};
+            bool m_hasResponse{false};
         };
     }
 } // namespace
