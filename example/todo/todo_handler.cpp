@@ -7,7 +7,6 @@ namespace blue
 {
     namespace todo
     {
-        using json = nlohmann::json;
         static blue::Logger::LoggerPtr g_logger = BLUE_LOG_NAME("system");
 
         static void JsonResponse(blue::http::HttpContext &ctx, int status, const json &body)
@@ -19,15 +18,9 @@ namespace blue
             ctx.MarkResponse();
         }
 
-        static std::optional<int> ParsePathId(const std::string &path, const std::string &prefix)
+        static std::optional<int> ParseId(const std::string &idStr)
         {
-            if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0)
-            {
-                return std::nullopt;
-            }
-
-            std::string idStr = path.substr(prefix.size());
-            if (idStr.empty() || idStr.find('/') != std::string::npos)
+            if (idStr.empty())
             {
                 return std::nullopt;
             }
@@ -44,12 +37,27 @@ namespace blue
         void RegisterTodoRoutes(blue::http::HttpServer::HttpServerPtr server)
         {
             // GET /api/todos -- 列表
-            server->Get("/api/todos", [](blue::http::HttpContext &ctx)
+            server->Get("/api/todos", [](blue::http::HttpContext &ctx) -> Task<void>
                         {
+                bool filterDone{false};
+                std::optional<bool> doneFilter{};
+                auto q = ctx.Request()->getParam("done", "");
+                if (q == "true")
+                {
+                    doneFilter = true;
+                } 
+                else if (q == "false")
+                {
+                    doneFilter = false;
+                }
                 auto items = TodoStoreInstance::GetInstance().List();
                 json arr = json::array();
                 for (auto &it : items)
                 {
+                    if (doneFilter.has_value() && it.done != *doneFilter)
+                    {
+                        continue;
+                    }
                     arr.push_back({
                         {
                             "id", it.id
@@ -73,10 +81,10 @@ namespace blue
                         "data", arr
                     },
                 });
-                return; });
+                co_return; });
 
             // POST /api/todos -- 新增 {"title": "..."}
-            server->Post("/api/todos", [](blue::http::HttpContext &ctx)
+            server->Post("/api/todos", [](blue::http::HttpContext &ctx) -> Task<void>
                          {
                 auto req = ctx.Request();
                 json body{};
@@ -94,7 +102,7 @@ namespace blue
                             "msg", "invalid json"
                         },
                     });
-                    return;
+                    co_return;
                 }
                 if (!body.contains("title") || !body["title"].is_string() ||
                     body["title"].get<std::string>().empty())
@@ -107,9 +115,18 @@ namespace blue
                             "msg", "title required"
                         },
                     });
-                    return;
+                    co_return;
                 }
-                auto item = TodoStoreInstance::GetInstance().Add(body["title"].get<std::string>());
+                std::string title = body["title"].get<std::string>();
+                if (title.size() > 256)
+                {
+                    JsonResponse(ctx, 400, json{{"code", 1}, {"msg", "title too long"}});
+                    co_return;
+                }
+                auto item = TodoStoreInstance::GetInstance().Add(title);
+                ctx.Response()->setHeader("Location", "/api/todos/" + std::to_string(item.id));
+
+                co_await TodoStoreInstance::GetInstance().PersistAsync();
                 JsonResponse(ctx, 201, {
                     {
                         "code", 0
@@ -131,22 +148,22 @@ namespace blue
                         },
                     },
                 });
-                return; });
+                co_return; });
 
             // PUT /api/todos/:id -- 更新 { "title"?: "...", "done"?: true }
-            server->Put("/api/todos/*", [](blue::http::HttpContext &ctx)
+            server->Put("/api/todos/:id", [](blue::http::HttpContext &ctx) -> Task<void>
                         {
                             auto req = ctx.Request();
-                            auto path = req->getPath();
-                            auto idOpt = ParsePathId(path, "/api/todos/");
+                            auto idOpt = ParseId(ctx.Param("id"));
                             if (!idOpt)
                             {
                                 JsonResponse(ctx, 400, {
                                                            {"code", 1},
                                                            {"msg", "invalid id"},
                                                        });
-                                return;
+                                co_return;
                             }
+
 
                             json body{};
                             try
@@ -159,7 +176,7 @@ namespace blue
                                                            {"code", 1},
                                                            {"msg", "invalid json"},
                                                        });
-                                return;
+                                co_return;
                             }
                             std::string title;
                             std::optional<bool> done;
@@ -182,9 +199,11 @@ namespace blue
                                         "msg", "not found"
                                     },
                                 });
-                                return;
+                                co_return;
                             }
 
+                            co_await TodoStoreInstance::GetInstance().PersistAsync();
+                            
                             auto item = TodoStoreInstance::GetInstance().Get(*idOpt);
                             JsonResponse(ctx, 200, {
                                 {
@@ -207,13 +226,12 @@ namespace blue
                                     },
                                 },
                             });
-                            return; });
+                            co_return; });
 
             // DELETE /api/todos/:id
-            server->Delete("/api/todos/*", [](blue::http::HttpContext &ctx)
+            server->Delete("/api/todos/:id", [](blue::http::HttpContext &ctx) -> Task<void>
                            {
-                auto path = ctx.Request()->getPath();
-                auto idOpt = ParsePathId(path, "/api/todos/");
+                auto idOpt = ParseId(ctx.Param("id"));
                 if (!idOpt) 
                 { 
                     JsonResponse(ctx, 400, {
@@ -223,7 +241,7 @@ namespace blue
                     {
                         "msg", "invalid id"
                     }}); 
-                    return; 
+                    co_return; 
                 }
 
                 if (!TodoStoreInstance::GetInstance().Remove(*idOpt))
@@ -236,8 +254,10 @@ namespace blue
                             "msg", "not found"
                         }
                     });
-                    return;
+                    co_return;
                 }
+
+                co_await TodoStoreInstance::GetInstance().PersistAsync();
 
                 JsonResponse(ctx, 200, {
                     {
@@ -247,7 +267,17 @@ namespace blue
                         "msg", "deleted"
                     }
                 });
-                return; });
+                co_return; });
+
+            // OPTIONS /api/*
+            server->Register(http::HttpMethod::OPTIONS, "/api/*", [](http::HttpContext &ctx)
+                             {
+                auto resp = ctx.Response();
+                resp->setStatus(http::HttpStatus::NO_CONTENT);
+                resp->setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
+                resp->setHeader("Access-Control-Allow-Headers", "Content-Type");
+                resp->setHeader("Access-Control-Max-Age", "86400");
+                ctx.MarkResponse(); });
         }
     }
 }
