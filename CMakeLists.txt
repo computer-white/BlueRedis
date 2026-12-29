@@ -159,6 +159,7 @@ set(LIB_SRC
     src/core/resume_ticket.cpp
     src/util/resp_parser.cpp
     src/util/config_parser.cpp
+    src/websocket/websocket.cpp
     redis_command/command_handler.cpp
     redis_command/server_data.cpp
     redis_command/command/command_handler_table.cpp
