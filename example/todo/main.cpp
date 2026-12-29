@@ -27,6 +27,10 @@ blue::Task<void> LogMw(blue::http::HttpContext &ctx)
 
 blue::Task<void> todo()
 {
+    auto &store = blue::todo::TodoStoreInstance::GetInstance();
+    store.SetPath("/tmp/blue_todos.json");
+    store.LoadSync();
+    
     auto server = std::make_shared<blue::http::HttpServer>(true);
 
     server->Use(LogMw);
