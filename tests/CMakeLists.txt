@@ -88,6 +88,8 @@ add_gtest(test_schedule_to_thread)
 add_gtest(test_futureAwaiter)
 add_gtest(test_readfile_awaiter)
 add_gtest(test_writefile_awaiter)
+add_gtest(test_iom_stop)
+add_gtest(test_ws_frame)
 
 # 服务
 add_blue_exe(helloblue)
