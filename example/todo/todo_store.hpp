@@ -4,7 +4,13 @@
 #include <vector>
 #include <unordered_map>
 #include <atomic>
+#include <fstream>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include <optional>
+#include "src/core/task.h"
+#include "nlohmann/json.hpp"
 #include "src/util/singleton.h"
 #include "src/util/util.h"
 
@@ -12,6 +18,8 @@ namespace blue
 {
     namespace todo
     {
+        using json = nlohmann::json;
+
         struct TodoItem
         {
             int id{};
@@ -86,10 +94,20 @@ namespace blue
                 return m_items.erase(id) > 0;
             }
 
+            Task<void> PersistAsync();
+
+            void LoadSync();
+
+            void SetPath(const std::string &path)
+            {
+                m_path = path;
+            }
+
         private:
             mutable std::mutex m_mutex;
             std::unordered_map<int, TodoItem> m_items;
             std::atomic<int> m_nextId{1};
+            std::string m_path{"/tmp/blue_todos.json"};
         };
 
         using TodoStoreInstance = blue::SingleTonRef<TodoStore>;
