@@ -142,7 +142,7 @@ namespace blue
                                 switch (result.err)
                                 {
                                     case blue::FileIoError::NotFound:
-                                    [[fallthrough]]
+                                    [[fallthrough]];
                                     case blue::FileIoError::NotRegular:
                                         http::Set404(ctx);
                                         break;

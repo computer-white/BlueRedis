@@ -36,7 +36,7 @@ blue::Task<void> todo()
 
     server->Use(LogMw);
     blue::todo::RegisterTodoRoutes(server);
-    blue::todo::RegisterStaticRoutes(server, "/home/blue/c_projects/newblue/example/todo/www");
+    blue::todo::RegisterStaticRoutes(server, "/home/blue/c_projects/newblue/example/www");
 
     bool ans = co_await server->start("0.0.0.0:8080");
     if (!ans)
