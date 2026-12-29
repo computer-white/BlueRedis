@@ -31,7 +31,7 @@ namespace blue
 
     struct ReadFileOptions
     {
-        size_t max_size = 32 * 1024 * 1024; // 32MB
+        size_t max_size{32 * 1024 * 1024}; // 32MB
     };
 
     /**
@@ -124,7 +124,6 @@ namespace blue
         template <typename Promise>
         void await_suspend(std::coroutine_handle<Promise> h)
         {
-            int thr = h.promise().thr;
             auto ticket = std::make_shared<ResumeTicket>();
             ticket->tb = h.promise().tb;
             ticket->m_handle = h;
@@ -139,7 +138,7 @@ namespace blue
             iom->scheduleCallBack([result, path = std::move(path), opt, ticket]() mutable {
                 *result = ReadFileSync(path, opt);
                 try_resume(ticket);
-            }, thr);
+            }, -1);
         }
 
         ReadFileResult await_resume()
