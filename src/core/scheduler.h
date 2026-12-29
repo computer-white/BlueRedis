@@ -361,13 +361,12 @@ namespace blue
         std::atomic<size_t> m_pending{0};                            // 全局队列任务计数
         std::atomic<size_t> m_running{0};                            // 有任务在运行计数
         std::atomic<bool> m_stopping{false};                         // 是否主动停止调度器
-
+        std::atomic<bool> m_stop{true};                              // 调度器处于停止状态或开启状态
+        std::condition_variable m_Schecv{};                          // 条件变量
     private:
-        size_t m_threadCount{0};            // 线程数量
-        std::atomic<bool> m_stop{true};     // 调度器处于停止状态或开启状态
-        std::mutex m_Schemutex;             // 互斥变量
-        std::condition_variable m_Schecv{}; // 条件变量
-        std::deque<FuncAndId> m_queue;      // 全局任务队列
+        size_t m_threadCount{0};       // 线程数量
+        std::mutex m_Schemutex;        // 互斥变量
+        std::deque<FuncAndId> m_queue; // 全局任务队列
 
         std::mutex m_runningMutex;
         std::list<std::shared_ptr<blue::TaskBase>> m_runningTasks; // 持有顶层 Task 直到完成/清理

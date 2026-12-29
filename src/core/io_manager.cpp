@@ -155,6 +155,42 @@ namespace blue
         }
     }
 
+    void IOManager::stop()
+    {
+        if (m_stopping.exchange(true, std::memory_order_acq_rel))
+        {
+            return;
+        }
+        m_stop.store(true, std::memory_order_release);
+
+        // 清空所有定时器
+        clear();
+
+        // 唤醒 idle 线程
+        tickle();
+
+        // 通知调度器队列
+        m_Schecv.notify_all();
+        for (auto &queue : m_threadQueues)
+        {
+            queue->cv.notify_all();
+        }
+
+        // 等待 idle 线程退出
+        for (auto &work : m_workers)
+        {
+            if (work)
+            {
+                work->join();
+                work.reset();
+            }
+        }
+        m_workers.clear();
+
+        // 通知 wait_all
+        m_doneCv.notify_all();
+    }
+
     int IOManager::addEvent(int fd, Event event, std::function<void()> cb, int thread_id)
     {
         if (m_stopping.load(std::memory_order_acquire))
@@ -415,7 +451,7 @@ namespace blue
         epevent.data.ptr = fd_ctx;
 
         int rt = epoll_ctl(m_epfd, op, fd, &epevent);
-        if (rt)
+        if (rt && errno != EBADF && errno != ENOENT)
         {
             BLUE_LOG_ERROR(g_logger) << "delEvent: epoll_ctl error: "
                                      << "epfd=" << m_epfd
@@ -560,6 +596,10 @@ namespace blue
 
     bool IOManager::stopping()
     {
+        if (m_stopping.load(std::memory_order_acquire))
+        {
+            return true;
+        }
         return m_pendingEventCounts.load(std::memory_order_acquire) == 0 && !TimerManager::hasTimer() && Scheduler::stopping();
     }
 
@@ -715,6 +755,10 @@ namespace blue
         std::unique_lock<std::mutex> lock(m_doneMutex);
         while (true)
         {
+            if (m_stopping.load(std::memory_order_acquire))
+            {
+                break;
+            }
             size_t total = m_pending.load(std::memory_order_acquire);
             for (auto &queue : m_threadQueues)
             {
@@ -731,11 +775,9 @@ namespace blue
             {
                 break;
             }
-            // 仅让 run 循环中的空闲线程去清理
-            // clearFinishedTasks();
             m_doneCv.wait_for(lock, std::chrono::milliseconds(10));
         }
-        clearFinishedTasks();
+        // stop();
     }
 
     IOManager *IOManager::GetThis()

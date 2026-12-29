@@ -144,6 +144,11 @@ namespace blue
         void wait_all() override;
 
         /**
+         * @brief 停止调度器
+         */
+        void stop() override;
+
+        /**
          * @brief 获取iomanager裸指针
          * @note 用于在iomanager之外的地方调用内部非静态非私有函数
          */
