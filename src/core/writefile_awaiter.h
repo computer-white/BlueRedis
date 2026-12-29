@@ -30,7 +30,6 @@ namespace blue
             return false;
         }
         size_t offset = 0;
-        BLUE_LOG_INFO(in_logger) << "content: " << content;
         while (offset < content.size())
         {
             ssize_t n = ::write(fd, content.data() + offset, content.size() - offset);
@@ -55,9 +54,7 @@ namespace blue
     {
     public:
         explicit WriteFileAwaiter(std::string path, std::string content, WriteFileOptions opt = {})
-            : m_path(std::move(path)), m_content(std::move(content)), m_opt(opt) {
-                BLUE_LOG_INFO(in_logger) << "m_content: " << m_content;
-            }
+            : m_path(std::move(path)), m_content(std::move(content)), m_opt(opt) {}
         
         bool await_ready() const noexcept
         {
@@ -77,13 +74,10 @@ namespace blue
             auto content = std::move(m_content);
             auto opt = m_opt;
 
-            BLUE_LOG_INFO(in_logger) << "schedule before content: " << content;
-
             auto *iom = IOManager::GetThis();
             iom->scheduleCallBack(
                 [ok, path = std::move(path), content = std::move(content), opt, ticket]() mutable
                 {
-                    BLUE_LOG_INFO(in_logger) << "Schedule content: " << content;
                     *ok = WriteFileSync(path, content, opt);
                     try_resume(ticket);
                 }, -1);
