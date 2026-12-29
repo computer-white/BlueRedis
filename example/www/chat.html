@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Chat</title>
+  <style>
+    body {
+      font-family: -apple-system, Arial, sans-serif;
+      max-width: 720px;
+      margin: 30px auto;
+      padding: 0 16px;
+    }
+
+    .join {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .join input {
+      padding: 6px 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+
+    #log {
+      border: 1px solid #ddd;
+      height: 400px;
+      overflow-y: auto;
+      padding: 10px;
+      background: #fafafa;
+    }
+
+    #log .msg {
+      margin: 4px 0;
+      font-size: 14px;
+    }
+
+    #log .msg .who {
+      color: #4a90e2;
+      font-weight: 600;
+    }
+
+    #log .msg.system {
+      color: #999;
+      font-style: italic;
+      font-size: 13px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .row input {
+      flex: 1;
+      padding: 8px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+
+    button {
+      padding: 8px 16px;
+      cursor: pointer;
+    }
+
+    #status {
+      font-size: 12px;
+      color: #999;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>WebSocket Chat</h1>
+  <div class="join">
+    <input id="nickname" placeholder="昵称" value="alice" maxlength="32">
+    <input id="room" placeholder="房间" value="default" maxlength="32">
+    <button id="connect">连接</button>
+    <button id="disconnect" disabled>断开</button>
+  </div>
+  <div id="log"></div>
+  <div class="row">
+    <input id="msg" placeholder="输入消息..." disabled>
+    <button id="send" disabled>发送</button>
+  </div>
+  <div id="status">未连接</div>
+  <script>
+    let ws = null;
+    let connecting = false;
+
+    const log = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const msgEl = document.getElementById('msg');
+    const sendBtn = document.getElementById('send');
+    const connectBtn = document.getElementById('connect');
+    const disconnectBtn = document.getElementById('disconnect');
+    const nickEl = document.getElementById('nickname');
+    const roomEl = document.getElementById('room');
+
+    function appendMsg(who, text, isSystem = false) {
+      const div = document.createElement('div');
+      div.className = 'msg' + (isSystem ? ' system' : '');
+      if (isSystem) {
+        div.textContent = text;
+      } else {
+        const whoSpan = document.createElement('span');
+        whoSpan.className = 'who';
+        whoSpan.textContent = who + ': ';
+        div.append(whoSpan, document.createTextNode(text));
+      }
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function setConnected(on) {
+      msgEl.disabled = !on;
+      sendBtn.disabled = !on;
+      connectBtn.disabled = on || connecting;
+      disconnectBtn.disabled = !on;
+      statusEl.textContent = on ? '已连接' : (connecting ? '连接中...' : '未连接');
+    }
+
+    // 关闭旧连接，避免重复建连
+    function closeCurrent(notifyServer = true) {
+      if (!ws) return;
+      const old = ws;
+      ws = null;
+      old.onopen = old.onclose = old.onerror = old.onmessage = null; // 解绑，防止回调干扰
+      try {
+        if (notifyServer) old.close(1000, 'reconnect');
+        else old.close();
+      } catch (_) { }
+    }
+
+    connectBtn.onclick = () => {
+      if (connecting) return;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return; // 已有连接/正在连，忽略
+      }
+
+      const nick = nickEl.value.trim() || 'guest';
+      const room = roomEl.value.trim() || 'default';
+      const url = `ws://${location.host}/ws/chat?nickname=${encodeURIComponent(nick)}&room=${encodeURIComponent(room)}`;
+
+      connecting = true;
+      setConnected(false);
+
+      const cur = new WebSocket(url);
+      ws = cur;
+
+      cur.onopen = () => {
+        if (ws !== cur) return; // 已被替换，忽略
+        connecting = false;
+        setConnected(true);
+      };
+      cur.onclose = (ev) => {
+        if (ws !== cur) return;
+        ws = null;
+        connecting = false;
+        setConnected(false);
+        statusEl.textContent = `已断开 (${ev.code})`;
+      };
+      cur.onerror = () => {
+        if (ws !== cur) return;
+        statusEl.textContent = '连接错误';
+      };
+      cur.onmessage = (ev) => {
+        if (ws !== cur) return;
+        let data;
+        try { data = JSON.parse(ev.data); } catch { appendMsg('?', ev.data); return; }
+        if (data.type === 'system') appendMsg('', data.text, true);
+        else if (data.type === 'chat') appendMsg(data.from || '?', data.text);
+        else appendMsg('?', ev.data);
+      };
+    };
+
+    disconnectBtn.onclick = () => {
+      connecting = false;
+      closeCurrent(true);
+      setConnected(false);
+    };
+
+    function send() {
+      const t = msgEl.value.trim();
+      if (!t || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(t);
+      msgEl.value = '';
+    }
+    sendBtn.onclick = send;
+    msgEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+  </script>
+</body>
+
+</html>
