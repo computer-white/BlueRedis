@@ -4,6 +4,7 @@
 #include "src/core/io_manager.h"
 #include "src/http/httpserver.h"
 #include "example/todo/todo_handler.hpp"
+#include "example/todo/todo_static_handler.hpp"
 #include "src/util/log.h"
 
 static blue::Logger::LoggerPtr g_logger = BLUE_LOG_NAME("system");
@@ -35,6 +36,7 @@ blue::Task<void> todo()
 
     server->Use(LogMw);
     blue::todo::RegisterTodoRoutes(server);
+    blue::todo::RegisterStaticRoutes(server, "/home/blue/c_projects/newblue/example/todo/www");
 
     bool ans = co_await server->start("0.0.0.0:8080");
     if (!ans)

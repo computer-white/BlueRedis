@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Blue TODO</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <h1>TODO</h1>
+    <div class="add-row">
+      <input id="title" type="text" placeholder="要做什么？" maxlength="256">
+      <button id="addBtn">添加</button>
+    </div>
+    <div class="filters">
+      <button data-filter="all" class="active">全部</button>
+      <button data-filter="active">未完成</button>
+      <button data-filter="done">已完成</button>
+    </div>
+    <ul id="list"></ul>
+    <div id="status" class="status"></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
