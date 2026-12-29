@@ -18,11 +18,13 @@
 #include <regex>
 #include <chrono>
 #include <fcntl.h>
+#include <algorithm>
 #include "src/core/asyncio.h"
 #include "src/util/log.h"
 #include "src/util/configinit.h"
 #include "src/util/config_parser.h"
 #include "src/http/httpserver.h"
+#include "src/websocket/websocket_server.h"
 #ifdef USE_GUMBO
 #include <gumbo.h>
 #endif
@@ -137,6 +139,21 @@ namespace blue
                 if (recvstatus == http::HttpSession::RecvStatus::ERROR ||
                     recvstatus == http::HttpSession::RecvStatus::CLOSE)
                 {
+                    break;
+                }
+
+                BLUE_LOG_INFO(g_logger) << "request path: " << requestPtr->getPath()
+                        << " Upgrade: [" << requestPtr->getHeader("Upgrade") << "]"
+                        << " Connection: [" << requestPtr->getHeader("Connection") << "]"
+                        << " Sec-WebSocket-Key: [" << requestPtr->getHeader("Sec-WebSocket-Key") << "]";
+
+                // WebSocket
+                auto upgrade = requestPtr->getHeader("Upgrade");
+                std::transform(upgrade.begin(), upgrade.end(), upgrade.begin(),::tolower);
+                if (upgrade == "websocket")
+                {
+                    BLUE_LOG_INFO(g_logger) << "websocket";
+                    co_await blue::ws::WebSocketServerInstance::GetInstance().Upgrade(session, requestPtr);
                     break;
                 }
 
