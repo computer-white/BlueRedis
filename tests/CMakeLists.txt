@@ -87,6 +87,7 @@ add_gtest(test_schedule_package_task)
 add_gtest(test_schedule_to_thread)
 add_gtest(test_futureAwaiter)
 add_gtest(test_readfile_awaiter)
+add_gtest(test_writefile_awaiter)
 
 # 服务
 add_blue_exe(helloblue)
