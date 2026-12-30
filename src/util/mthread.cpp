@@ -52,11 +52,18 @@ namespace blue
         std::function<void()> cb;
         cb.swap(thread->m_cb);
 
+        {
+            std::lock_guard<std::mutex> lk(thread->m_mutex);
+            thread->m_running.store(true, std::memory_order_release);
+        }
+
         // 唤醒
-        thread->m_running.store(true, std::memory_order_release);
         thread->m_cv.notify_one();
 
-        cb();
+        if (cb)
+        {
+            cb();
+        }
         return;
     }
 
@@ -79,8 +86,12 @@ namespace blue
         m_thread = std::thread(&Mthread::run, this);
         // 等待run函数把一切都设置好
         std::unique_lock<std::mutex> lk(m_mutex);
-        m_cv.wait(lk, [this]
+        bool ok = m_cv.wait_for(lk, std::chrono::seconds(2), [this]
                   { return m_running.load(std::memory_order_acquire); });
+        if (!ok)
+        {
+            throw std::runtime_error("Mthread start timeout: " + m_name);
+        }
     }
     
     Mthread::~Mthread()
