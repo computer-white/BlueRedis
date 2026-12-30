@@ -150,7 +150,7 @@ namespace blue
     {
         while (!m_acceptDone.load(std::memory_order_acquire))
         {
-            co_await sleepFor(3);
+            co_await sleepForMs(500);
         }
         co_return true;
     }
