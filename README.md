@@ -234,9 +234,8 @@ AOF：追加日志，支持 always、everysec、no 三种策略
 git clone https://github.com/computer-white/BlueRedis.git blue
 cd blue
 
-mkdir -p build && cd build
-cmake ..
-make -j$(nproc)
+cmake -B build -S .
+cmake --build build
 ```
 
 **产物位置**:
@@ -244,17 +243,11 @@ make -j$(nproc)
 - 可执行文件:`bin/`
 - 库文件:`lib/libblue.so` / `lib/libblue.a`
 
-### 只构建库,不构建测试
-
-```bash
-cmake ..
-```
-
 ### 开启 ASAN(推荐开发时使用)
 
 ```bash
-cmake .. -DENABLE_ASAN=ON
-make -j$(nproc)
+cmake -B build -S . -DENABLE_ASAN=ON
+cmake --build build
 ```
 
 ---
