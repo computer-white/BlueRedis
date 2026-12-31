@@ -74,6 +74,38 @@ namespace blue
 
         class HttpConnectionPool;
 
+        using ReturnType_t = Task<std::shared_ptr<HttpResult>>;
+
+        namespace detail
+        {
+            // WithHeader 的等价签名：std::function<void(HttpRequest&)>
+            inline void applyHeader(HttpRequest &req,
+                                    const std::function<void(HttpRequest &)> &h)
+            {
+                if (h)
+                {
+                    h(req);
+                }
+            }
+            inline void applyHeader(HttpRequest &req,
+                                    const std::map<std::string, std::string> &m)
+            {
+                for (auto &[k, v] : m)
+                {
+                    req.setHeader(k, v);
+                }
+            }
+            template <typename F,
+                      typename = std::enable_if_t<
+                          !std::is_same_v<std::decay_t<F>, std::function<void(HttpRequest &)>> &&
+                          !std::is_same_v<std::decay_t<F>, std::map<std::string, std::string>> &&
+                          std::is_invocable_v<F, HttpRequest &>>>
+            inline void applyHeader(HttpRequest &req, F &&f)
+            {
+                f(req);
+            }
+            inline void applyHeader(HttpRequest &, std::nullptr_t) {}
+        }
         class HttpConnection : public SocketStream
         {
             friend class HttpConnectionPool;
@@ -89,82 +121,80 @@ namespace blue
         public:
             using HttpConnectionPtr = std::shared_ptr<HttpConnection>;
             using ReturnType = std::pair<RecvStatus, HttpResponse::HttpResponsePtr>;
+            using WithHeader = std::function<void(HttpRequest &req)>;
 
         public:
-            /**
-             * @brief get 请求
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoGet(std::string url,
-                                                           uint64_t timeout,
-                                                           std::map<std::string, std::string> header = {},
-                                                           std::string body = "");
+            template <typename... Args>
+            static ReturnType_t DoGet(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::GET, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief post 请求
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoPost(std::string url,
-                                                            uint64_t timeout,
-                                                            std::map<std::string, std::string> header = {},
-                                                            std::string body = "");
+            template <typename... Args>
+            static ReturnType_t DoPost(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::POST, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief get 请求
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoGet(blue::Url::UrlPtr url,
-                                                           uint64_t timeout,
-                                                           std::map<std::string, std::string> header = {},
-                                                           std::string body = "");
+            template <typename... Args>
+            static ReturnType_t DoPut(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::PUT, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief post 请求
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoPost(blue::Url::UrlPtr url,
-                                                            uint64_t timeout,
-                                                            std::map<std::string, std::string> header = {},
-                                                            std::string body = "");
-            /**
-             * @brief request请求
-             * @param mothod 方法
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoRequest(http::HttpMethod method,
-                                                               std::string url,
-                                                               uint64_t timeout,
-                                                               std::map<std::string, std::string> header = {},
-                                                               std::string body = "");
+            template <typename... Args>
+            static ReturnType_t DoPatch(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::PATCH, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief request请求
-             * @param mothod 方法
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            static Task<std::shared_ptr<HttpResult>> DoRequest(http::HttpMethod method,
-                                                               blue::Url::UrlPtr url,
-                                                               uint64_t timeout,
-                                                               std::map<std::string, std::string> header = {},
-                                                               std::string body = "");
+            template <typename... Args>
+            static ReturnType_t DoDelete(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::DELETE, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoRequest(HttpMethod method, const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(method, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoGet(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::GET, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoPost(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::POST, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoPut(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::PUT, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoPatch(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::PATCH, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoDelete(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(HttpMethod::DELETE, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoRequest(HttpMethod method, Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await DoRequestImpl(method, std::move(url), timeout, body, std::forward<Args>(headers)...);
+            }
 
             /**
              * @brief 将request请求发到指定的url并带有超时时间
@@ -172,16 +202,17 @@ namespace blue
              * @param url 指定url智能指针
              * @param timeout 超时时长(ms)
              */
-            static Task<std::shared_ptr<HttpResult>> DoRequest(http::HttpRequest::HttpRequestPtr req,
-                                                               blue::Url::UrlPtr url,
-                                                               uint64_t timeout);
+            static ReturnType_t DoRequest(http::HttpRequest::HttpRequestPtr req,
+                                          blue::Url::UrlPtr url,
+                                          uint64_t timeout);
+
             /**
              * @brief 服务器端与客户端一次连接
              * @param stream 为支持ssl改用msockstream的父类stream
              * @param time 连接创建的时间ms
-             * @param owner 是否完全交给连接管理服务器端sockfd对象,默认 true
+             * @param owner 是否完全交给连接管理服务器端sockfd对象,默认 false
              */
-            HttpConnection(SocketStream::SocketStreamPtr stream, uint64_t time = 0, bool owner = true);
+            HttpConnection(SocketStream::SocketStreamPtr stream, uint64_t time = 0, bool owner = false);
 
             /**
              * @brief 析构
@@ -193,13 +224,13 @@ namespace blue
              * @return 返回一对值(recvStatus,httpResponsePtr)
              * @note recvStatus返回有 ok,error,close(客户端主动关闭连接)
              */
-            Task<ReturnType> recvResponse();
+            Task<ReturnType> recvResponse(uint64_t timeout = 0);
 
             /**
              * @brief 对服务器端发送请求
              * @param request 要发送的请求对象智能指针
              */
-            Task<int> sendRequest(HttpRequest::HttpRequestPtr request);
+            Task<int> sendRequest(HttpRequest::HttpRequestPtr request, uint64_t timeout = 0);
 
             /**
              * @brief 设置是否开启流式输出
@@ -214,15 +245,48 @@ namespace blue
              */
             void reset();
 
+            template <typename... Args>
+            static ReturnType_t DoRequestImpl(HttpMethod method, const std::string &url, uint64_t timeout, const std::string &body, Args &&...headers)
+            {
+                auto urlptr = blue::Url::CreateUrl(url);
+                if (!urlptr)
+                {
+                    co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
+                                                           nullptr,
+                                                           "invaild request url " + url);
+                }
+
+                auto res = co_await DoRequestImpl(method, std::move(urlptr), timeout, body, std::forward<Args>(headers)...);
+                co_return res;
+            }
+
+            template <typename... Args>
+            static ReturnType_t DoRequestImpl(HttpMethod method, Url::UrlPtr url, uint64_t timeout, const std::string &body, Args &&...headers)
+            {
+                auto req = std::make_shared<HttpRequest>();
+                req->setMethod(method);
+                req->setPath(url->getPath());
+                req->setQuery(url->getQuery());
+                req->setFragment(url->getFragment());
+
+                (detail::applyHeader(*req, std::forward<Args>(headers)), ...);
+
+                if (req->getHeader("Host").empty())
+                {
+                    req->setHeader("Host", url->getHost());
+                }
+                req->setBody(body);
+                co_return co_await DoRequest(req, url, timeout);
+            }
+
         private:
             SocketStream::SocketStreamPtr m_stream; // socket 流
             uint64_t m_createTime;                  // 连接的创建时间点(仅构造函数)
-            // 当前连接对象被用了多少次(仅在池中使用作为连接被释放的指标
-            // 而池有锁保护并且改内容的修改发生在ReleasePtr中，不会有多线程数据竞争)
-            uint64_t m_requestSize = 0;
+            uint64_t m_requestSize = 0;             // 当前连接被使用多少次
             std::atomic<bool> m_isFinish{false};    // http Response解析是否完成
             std::atomic<bool> m_isStreaming{false}; // 是否流式响应
             std::atomic<bool> m_isBusy{false};      // 用于连接池中获取到连接后标记为true表示正在使用
+            std::string m_leftover;                 // 上一次 recvResponse 读多出来、属于下一条消息的字节
         };
 
         // 连接池最大大小
@@ -252,83 +316,79 @@ namespace blue
                                const std::string &scheme = "http",
                                uint32_t maxSize = s_httpconnpool_mxsize);
 
-            
             ~HttpConnectionPool();
 
-            /**
-             * @brief get 请求
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doGet(std::string url,
-                                                    uint64_t timeout,
-                                                    std::map<std::string, std::string> header = {},
-                                                    std::string body = "");
+            template <typename... Args>
+            ReturnType_t doGet(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::GET, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief post 请求
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doPost(std::string url,
-                                                     uint64_t timeout,
-                                                     std::map<std::string, std::string> header = {},
-                                                     std::string body = "");
+            template <typename... Args>
+            ReturnType_t doPost(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::POST, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief get 请求
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doGet(blue::Url::UrlPtr url,
-                                                    uint64_t timeout,
-                                                    std::map<std::string, std::string> header = {},
-                                                    std::string body = "");
+            template <typename... Args>
+            ReturnType_t doPut(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::PUT, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief post 请求
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doPost(blue::Url::UrlPtr url,
-                                                     uint64_t timeout,
-                                                     std::map<std::string, std::string> header = {},
-                                                     std::string body = "");
-            /**
-             * @brief request请求
-             * @param mothod 方法
-             * @param url 请求目标url
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doRequest(http::HttpMethod method,
-                                                        std::string url,
-                                                        uint64_t timeout,
-                                                        std::map<std::string, std::string> header = {},
-                                                        std::string body = "");
+            template <typename... Args>
+            ReturnType_t doPatch(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::PATCH, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
-            /**
-             * @brief request请求
-             * @param mothod 方法
-             * @param url 请求目标url智能指针
-             * @param timeout 超时时长(ms)
-             * @param header 头部key-val
-             * @param body body
-             */
-            Task<std::shared_ptr<HttpResult>> doRequest(http::HttpMethod method,
-                                                        blue::Url::UrlPtr url,
-                                                        uint64_t timeout,
-                                                        std::map<std::string, std::string> header = {},
-                                                        std::string body = "");
+            template <typename... Args>
+            ReturnType_t doDelete(const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::DELETE, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doGet(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::GET, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doPost(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::POST, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doPut(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::PUT, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doPatch(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::PATCH, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doDelete(Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(HttpMethod::DELETE, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doRequest(HttpMethod method, Url::UrlPtr url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(method, url, timeout, body, std::forward<Args>(headers)...);
+            }
+
+            template <typename... Args>
+            ReturnType_t doRequest(HttpMethod method, const std::string &url, uint64_t timeout = 0, const std::string &body = "", Args &&...headers)
+            {
+                co_return co_await doRequestImpl(method, url, timeout, body, std::forward<Args>(headers)...);
+            }
 
             /**
              * @brief 发送request请求
@@ -336,7 +396,7 @@ namespace blue
              * @param timeout 超时时长(ms)
              */
             Task<std::shared_ptr<HttpResult>> doRequest(http::HttpRequest::HttpRequestPtr req,
-                                                        uint64_t timeout);
+                                                        uint64_t timeout = 0);
 
             /**
              * @brief 获取idle connection 数量(pool大小)
@@ -369,6 +429,39 @@ namespace blue
              * @note 不使用协程
              */
             void ReleasePtr(HttpConnection *conn);
+
+            template <typename... Args>
+            ReturnType_t doRequestImpl(HttpMethod method, const std::string &url, uint64_t timeout, const std::string &body, Args &&...headers)
+            {
+                auto urlptr = blue::Url::CreateUrl(url);
+                if (!urlptr)
+                {
+                    co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
+                                                           nullptr,
+                                                           "invaild request url " + url);
+                }
+
+                auto res = co_await doRequestImpl(method, std::move(urlptr), timeout, body, std::forward<Args>(headers)...);
+                co_return res;
+            }
+
+            template <typename... Args>
+            ReturnType_t doRequestImpl(HttpMethod method, Url::UrlPtr url, uint64_t timeout, const std::string &body, Args &&...headers)
+            {
+                auto req = std::make_shared<HttpRequest>();
+                req->setMethod(method);
+                req->setPath(url->getPath());
+                req->setQuery(url->getQuery());
+                req->setFragment(url->getFragment());
+
+                (detail::applyHeader(*req, std::forward<Args>(headers)), ...);
+
+                if (req->getHeader("Host").empty())
+                {
+                    req->setHeader("Host", m_vhost.empty() ? m_host : m_vhost);
+                }
+                co_return co_await doRequest(req, timeout);
+            }
 
         private:
             mutable MmutexType m_mutex;         // 互斥变量

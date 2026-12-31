@@ -21,6 +21,7 @@
 #include "src/util/log.h"
 #include "src/core/asyncio.h"
 #include "src/util/configinit.h"
+#include "src/util/macro.h"
 
 // http connnection
 namespace blue
@@ -30,7 +31,7 @@ namespace blue
         static blue::Logger::LoggerPtr g_logger = BLUE_LOG_NAME("system");
 
         HttpConnection::HttpConnection(SocketStream::SocketStreamPtr stream, uint64_t time, bool owner)
-            : SocketStream(stream->getSock(), owner),
+            : SocketStream(stream->getSock(), /*owner=*/false),
               m_stream(stream),
               m_createTime(time)
         {
@@ -52,25 +53,25 @@ namespace blue
                 // 循环读取并丢弃所有残留数据
                 constexpr int kBUfferSize = 4096 * 2;
                 auto buf = std::make_unique<char[]>(kBUfferSize);
-                int flags = fcntl(fd, F_GETFL, 0);
-                fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-                while (::recv(fd, buf.get(), sizeof(buf), 0) > 0)
+                // 清理残留，用 MSG_DONTWAIT
+                while (::recv(fd, buf.get(), kBUfferSize, MSG_DONTWAIT) > 0)
                 {
                 }
-                fcntl(fd, F_SETFL, flags);
             }
+            m_leftover.clear();
             return;
         }
 
-        Task<HttpConnection::ReturnType> HttpConnection::recvResponse()
+        Task<HttpConnection::ReturnType> HttpConnection::recvResponse(uint64_t timeout)
         {
             m_isFinish.store(false, std::memory_order_release);
             auto parser = Parser::CreateHttpResponseParser();
 
             // 解析完成的回调函数
-            parser->on_MessageComplate([this](blue::http::HttpResponse::HttpResponsePtr ptr) -> int
+            parser->on_MessageComplate([this, &parser](blue::http::HttpResponse::HttpResponsePtr ptr) -> int
                                        {
                 m_isFinish.store(true, std::memory_order_release);
+                parser->Pause();
                 return 0; });
 
             // 是否开启流式
@@ -84,14 +85,67 @@ namespace blue
             // 初始化解析器
             parser->Init();
 
+            std::string pending = std::move(m_leftover);
+            m_leftover.clear();
+
             // 存放解析过程的数据
             std::vector<char> vec_data(s_http_response_buffer_size.load(std::memory_order_acquire));
-            auto data = vec_data.data();
             size_t offset = 0;
+
+            auto readSome = [this, timeout](void *buf, size_t len) -> Task<ssize_t>
+            {
+                if (timeout > 0)
+                {
+                    co_return co_await m_stream->readT(buf, len, 0, timeout);
+                }
+                co_return co_await m_stream->read(buf, len, 0);
+            };
+
+            auto feed = [&](const char *p, size_t len) -> int
+            {
+                parser->Execute(p, len);
+                if (parser->getError() != HPE_OK && parser->getError() != HPE_PAUSED)
+                {
+                    BLUE_LOG_ERROR(g_logger) << "parse error: " << parser->getErrorName()
+                                             << " reason: " << parser->getErrorReason();
+                    return -1;
+                }
+                if (m_isFinish.load(std::memory_order_acquire))
+                {
+                    // 保存未消费字节
+                    const char *ep = parser->getErrorPos();
+                    if (ep >= p && ep < p + len)
+                    {
+                        size_t consumed = ep - p;
+                        if (consumed < len)
+                        {
+                            m_leftover.assign(p + consumed, len - consumed);
+                        }
+                    }
+                    return 0; // 完成
+                }
+                return 1;
+            };
+
+            // 先处理 leftover
+            if (!pending.empty())
+            {
+                int r = feed(pending.data(), pending.size());
+                if (r == -1)
+                {
+                    co_return {RecvStatus::ERROR, nullptr};
+                }
+                if (r == 0)
+                {
+                    co_return {RecvStatus::OK, parser->getData()};
+                }
+                // 未完成，继续读
+            }
+
             do
             {
-                size_t responsebuffersize = s_http_response_buffer_size.load(std::memory_order_acquire);
-                ssize_t n = co_await m_stream->read(data + offset, responsebuffersize - offset);
+                size_t cap = s_http_response_buffer_size.load(std::memory_order_acquire);
+                ssize_t n = co_await readSome(vec_data.data() + offset, cap - offset);
                 // 对方主动关闭连接
                 if (n == 0)
                 {
@@ -100,9 +154,9 @@ namespace blue
                     // 监测一个完整的http response解析完毕
                     if (m_isFinish.load(std::memory_order_acquire))
                     {
-                        co_return {HttpConnection::RecvStatus::OK, parser->getData()};
+                        co_return {RecvStatus::OK, parser->getData()};
                     }
-                    co_return {HttpConnection::RecvStatus::CLOSE, nullptr};
+                    co_return {RecvStatus::CLOSE, nullptr};
                 }
                 if (n < 0)
                 {
@@ -111,39 +165,32 @@ namespace blue
                     {
                         continue;
                     }
-                    co_return {HttpConnection::RecvStatus::ERROR, nullptr};
-                }
-                parser->Execute(data + offset, n);
-                offset += n;
-                if (m_isFinish.load(std::memory_order_acquire))
-                {
-                    co_return {HttpConnection::RecvStatus::OK, parser->getData()};
+                    co_return {RecvStatus::ERROR, nullptr};
                 }
 
-                // 解析过程出现错误
-                if (parser->getError() != HPE_OK)
+                int r = feed(vec_data.data() + offset, n);
+                if (r == -1)
                 {
-                    BLUE_LOG_ERROR(g_logger) << "error: " << parser->getErrorName()
-                                             << "error_pos: " << parser->getErrorPos()
-                                             << "error_reason: " << parser->getErrorReason();
-                    co_return {HttpConnection::RecvStatus::ERROR, nullptr};
+                    co_return {RecvStatus::ERROR, nullptr};
                 }
+                if (r == 0)
+                {
+                    co_return {RecvStatus::OK, parser->getData()};
+                }
+                offset += n;
 
                 // 数据不够放了
-                if (offset >= responsebuffersize)
+                if (offset >= cap)
                 {
-                    s_http_response_buffer_size.store(responsebuffersize * 2, std::memory_order_release);
-                    responsebuffersize = s_http_response_buffer_size.load(std::memory_order_acquire);
-
-                    vec_data.resize(responsebuffersize);
-                    data = vec_data.data();
+                    s_http_response_buffer_size.store(cap * 2, std::memory_order_release);
+                    vec_data.resize(cap * 2);
                 }
             } while (true);
 
-            co_return {HttpConnection::RecvStatus::ERROR, nullptr};
+            co_return {RecvStatus::ERROR, nullptr};
         }
 
-        Task<int> HttpConnection::sendRequest(HttpRequest::HttpRequestPtr request)
+        Task<int> HttpConnection::sendRequest(HttpRequest::HttpRequestPtr request, uint64_t timeout)
         {
             std::string body = request->getBody();
             if (!body.empty() && body.size() > 20)
@@ -153,111 +200,16 @@ namespace blue
                 request->setHeader("Content-Encoding", "gzip");
                 request->setHeader("Content-Length", std::to_string(body.size()));
             }
+            else if (request->getMethod() == HttpMethod::POST ||
+                     request->getMethod() == HttpMethod::PUT ||
+                    request->getMethod() == HttpMethod::PATCH)
+            {
+                request->setHeader("Content-Length", "0");
+            }
             // 希望服务器返回压缩响应
             request->setHeader("Accept-Encoding", "gzip");
             std::string str = request->toString();
-            auto res = co_await m_stream->writeFixSize(str.c_str(), str.size());
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoGet(std::string url,
-                                                                uint64_t timeout_ms,
-                                                                std::map<std::string, std::string> header,
-                                                                std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild get url " + url);
-            }
-            auto res = co_await DoGet(urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoPost(std::string url,
-                                                                 uint64_t timeout_ms,
-                                                                 std::map<std::string, std::string> header,
-                                                                 std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild post url " + url);
-            }
-            auto res = co_await DoPost(urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoGet(blue::Url::UrlPtr url,
-                                                                uint64_t timeout_ms,
-                                                                std::map<std::string, std::string> header,
-                                                                std::string body)
-        {
-            auto res = co_await DoRequest(http::HttpMethod::GET, url, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoPost(blue::Url::UrlPtr url,
-                                                                 uint64_t timeout_ms,
-                                                                 std::map<std::string, std::string> header,
-                                                                 std::string body)
-        {
-            auto res = co_await DoRequest(http::HttpMethod::POST, url, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoRequest(http::HttpMethod method,
-                                                                    const std::string url,
-                                                                    uint64_t timeout_ms,
-                                                                    std::map<std::string, std::string> header,
-                                                                    std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild request url " + url);
-            }
-
-            auto res = co_await DoRequest(method, urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-        Task<std::shared_ptr<HttpResult>> HttpConnection::DoRequest(http::HttpMethod method,
-                                                                    blue::Url::UrlPtr url,
-                                                                    uint64_t timeout_ms,
-                                                                    std::map<std::string, std::string> header,
-                                                                    std::string body)
-        {
-            auto request = std::make_shared<HttpRequest>();
-            request->setMethod(method);
-            request->setPath(url->getPath());
-            request->setQuery(url->getQuery());
-            request->setFragment(url->getFragment());
-            bool hashost = false;
-            for (auto &[key, val] : header)
-            {
-                if (strcasecmp(key.c_str(), "connection") == 0)
-                {
-                    request->setKeepAlive((strcasecmp(val.c_str(), "keep-alive") == 0));
-                    continue;
-                }
-                if (!hashost && strcasecmp(key.c_str(), "host") == 0)
-                {
-                    hashost = !val.empty();
-                }
-                request->setHeader(key, val);
-            }
-            if (!hashost)
-            {
-                request->setHeader("Host", url->getHost());
-            }
-            request->setBody(body);
-            auto res = co_await DoRequest(request, url, timeout_ms);
+            auto res = co_await m_stream->writeFixSize(str.c_str(), str.size(), 0, timeout);
             co_return res;
         }
 
@@ -292,7 +244,6 @@ namespace blue
                                                            " strerror : " + std::string(strerror(errno)));
             }
 
-            // 新增https
             bool isSSl = (url->getScheme() == "https");
             BLUE_LOG_WARN(g_logger) << "Connecting to " << addr->toString()
                                     << ":" << url->getPort()
@@ -329,8 +280,7 @@ namespace blue
                 connect = std::make_shared<HttpConnection>(stream);
             }
 
-            sock->setRecvTimeout(timeout_ms);
-            int rt = co_await connect->sendRequest(req);
+            int rt = co_await connect->sendRequest(req, timeout_ms);
             if (rt == 0)
             {
                 co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::SEND_CLOSE_BY_PEER),
@@ -339,17 +289,22 @@ namespace blue
             }
             if (rt < 0)
             {
+                if (errno == ETIMEDOUT)
+                {
+                    co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::TIMEOUT),
+                                                           nullptr,
+                                                           "send request timeout, addr : " + sock->getRemoteAddress()->toString() + " timeout_ms : " + std::to_string(timeout_ms));
+                }
                 co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::SEND_SOCKET_ERROR),
                                                        nullptr,
                                                        "send socket, errno : " + std::to_string(errno) +
                                                            " strerror : " + std::string(strerror(errno)));
             }
-            uint64_t nowtimems = blue::GetCurrentMsbyc();
-            auto [status, response] = co_await connect->recvResponse();
-            uint64_t backtimes = blue::GetCurrentMsbyc();
+
+            auto [status, response] = co_await connect->recvResponse(timeout_ms);
             if (!response)
             {
-                if (nowtimems + timeout_ms < backtimes)
+                if (errno == ETIMEDOUT)
                 {
                     co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::TIMEOUT),
                                                            nullptr,
@@ -392,7 +347,7 @@ namespace blue
             return m_pool.size();
         }
 
-        Task<std::unique_ptr<HttpConnection, HttpConnectionPool::Deleter>> 
+        Task<std::unique_ptr<HttpConnection, HttpConnectionPool::Deleter>>
         HttpConnectionPool::getConnnection()
         {
             uint64_t nowms = blue::GetCurrentMsbyc();
@@ -403,6 +358,7 @@ namespace blue
             {
                 auto conn = *m_pool.begin();
                 m_pool.pop_front();
+
                 if (!conn->isConnected())
                 {
                     invalid_conn.push_back(conn);
@@ -413,29 +369,32 @@ namespace blue
                     invalid_conn.push_back(conn);
                     continue;
                 }
+
                 bool excepted = false;
-                // 当前正在被使用(使用完成后会被自动释放或放回池中，所以这里将他从池中删除)
+                // CAS 失败说明 busy，放回池尾跳过，不 delete
                 if (!conn->m_isBusy.compare_exchange_strong(excepted, true))
                 {
-                    invalid_conn.push_back(conn);
+                    m_pool.push_back(conn);
                     continue;
                 }
                 ptr = conn;
                 break;
             }
             lock.unlock();
-            if (invalid_conn.size() > m_total.load(std::memory_order_acquire))
+
+            // 安全删除无效连接
+            if (BLUE_UNLIKELY(invalid_conn.size() > m_total.load(std::memory_order_acquire)))
             {
                 BLUE_LOG_ERROR(g_logger) << "error invalid_conns: " << invalid_conn.size()
                                          << "m_total valid conns: " << m_total.load(std::memory_order_acquire);
                 co_return nullptr;
             }
-            // 更新可用的连接数
-            m_total.fetch_sub(invalid_conn.size(), std::memory_order_acq_rel);
+            m_total.fetch_sub((int32_t)invalid_conn.size(), std::memory_order_acq_rel);
             for (auto i : invalid_conn)
             {
                 delete i;
             }
+
             if (!ptr)
             {
                 auto addr = blue::Address::LookupAnyIpAddress(m_host);
@@ -485,119 +444,11 @@ namespace blue
                     auto stream = std::make_shared<SocketStream>(sock);
                     ptr = new HttpConnection(stream, blue::GetCurrentMsbySysClock());
                 }
+                ptr->m_isBusy.store(true, std::memory_order_release);
                 m_total.fetch_add(1, std::memory_order_acq_rel);
             }
             // 改为使用unique_ptr
-            co_return std::unique_ptr<HttpConnection,Deleter>(ptr,HttpConnectionPool::Deleter{this});
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doGet(std::string url,
-                                                                    uint64_t timeout_ms,
-                                                                    std::map<std::string, std::string> header,
-                                                                    std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild get url " + url);
-            }
-            auto res = co_await doGet(urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doPost(std::string url,
-                                                                     uint64_t timeout_ms,
-                                                                     std::map<std::string, std::string> header,
-                                                                     std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild post url " + url);
-            }
-            auto res = co_await doPost(urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doGet(blue::Url::UrlPtr url,
-                                                                    uint64_t timeout_ms,
-                                                                    std::map<std::string, std::string> header,
-                                                                    std::string body)
-        {
-            auto res = co_await doRequest(http::HttpMethod::GET, url, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doPost(blue::Url::UrlPtr url,
-                                                                     uint64_t timeout_ms,
-                                                                     std::map<std::string, std::string> header,
-                                                                     std::string body)
-        {
-            auto res = co_await doRequest(http::HttpMethod::POST, url, timeout_ms, header, body);
-            co_return res;;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doRequest(http::HttpMethod method,
-                                                                        std::string url,
-                                                                        uint64_t timeout_ms,
-                                                                        std::map<std::string, std::string> header,
-                                                                        std::string body)
-        {
-            auto urlptr = blue::Url::CreateUrl(url);
-            if (!urlptr)
-            {
-                co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::INVALID_URL),
-                                                       nullptr,
-                                                       "invaild request url " + url);
-            }
-
-            auto res = co_await doRequest(method, urlptr, timeout_ms, header, body);
-            co_return res;
-        }
-
-        Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doRequest(http::HttpMethod method,
-                                                                        blue::Url::UrlPtr url,
-                                                                        uint64_t timeout_ms,
-                                                                        std::map<std::string, std::string> header,
-                                                                        std::string body)
-        {
-            auto request = std::make_shared<HttpRequest>();
-            request->setMethod(method);
-            request->setPath(url->getPath());
-            request->setQuery(url->getQuery());
-            request->setFragment(url->getFragment());
-            bool hashost = false;
-            for (auto &[key, val] : header)
-            {
-                if (strcasecmp(key.c_str(), "connection") == 0)
-                {
-                    request->setKeepAlive((strcasecmp(val.c_str(), "keep-alive") == 0));
-                    continue;
-                }
-                if (!hashost && strcasecmp(key.c_str(), "host") == 0)
-                {
-                    hashost = !val.empty();
-                }
-                request->setHeader(key, val);
-            }
-            if (!hashost)
-            {
-                if (m_vhost.empty())
-                {
-                    request->setHeader("Host", m_host);
-                }
-                else
-                {
-                    request->setHeader("Host", m_vhost);
-                }
-            }
-            request->setBody(body);
-            auto res = co_await doRequest(request, timeout_ms);
-            co_return res;
+            co_return std::unique_ptr<HttpConnection, Deleter>(ptr, HttpConnectionPool::Deleter{this});
         }
 
         Task<std::shared_ptr<HttpResult>> HttpConnectionPool::doRequest(http::HttpRequest::HttpRequestPtr req,
@@ -618,9 +469,8 @@ namespace blue
                                                        nullptr,
                                                        "invalid connection, host : " + m_host + ":" + std::to_string(m_port));
             }
-            // 在socket fd层面设置超时
-            sock->setRecvTimeout(timeout_ms);
-            int rt = co_await conn->sendRequest(req);
+
+            int rt = co_await conn->sendRequest(req, timeout_ms);
             if (rt == 0)
             {
                 co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::SEND_CLOSE_BY_PEER),
@@ -629,17 +479,21 @@ namespace blue
             }
             if (rt < 0)
             {
+                if (errno == ETIMEDOUT)
+                {
+                    co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::TIMEOUT),
+                                                           nullptr,
+                                                           "send request timeout, addr : " + sock->getRemoteAddress()->toString() + " timeout_ms : " + std::to_string(timeout_ms));
+                }
                 co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::SEND_SOCKET_ERROR),
                                                        nullptr,
                                                        "send socket, errno : " + std::to_string(errno) + " strerror : " + std::string(strerror(errno)));
             }
-            uint64_t nowtimems = blue::GetCurrentMsbyc();
-            auto [status, response] = co_await conn->recvResponse();
-            uint64_t backtimes = blue::GetCurrentMsbyc();
+
+            auto [status, response] = co_await conn->recvResponse(timeout_ms);
             if (!response)
             {
-                // 优先使用+而非-
-                if (nowtimems + timeout_ms < backtimes)
+                if (errno == ETIMEDOUT)
                 {
                     co_return std::make_shared<HttpResult>((int)(HttpResult::ResultStatus::TIMEOUT),
                                                            nullptr,
