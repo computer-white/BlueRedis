@@ -549,9 +549,9 @@ namespace blue
             if (ncap >= size)
             {
                 memcpy((char *)buf + bpos, curr->ptr + npos, size);
-                if ((position + size) % m_size == 0)
+                if (npos + size == curr->size)
                 {
-                    curr = curr->next; // 这一页读完了
+                    curr = curr->next;  // 这一页读完了
                 }
                 position += size;
                 size = 0;
@@ -793,7 +793,7 @@ namespace blue
 
     uint64_t ByteArray::getReadBuffers(std::vector<iovec> &vect, uint64_t size, size_t position) const
     {
-        if (position < m_size)
+        if (position > m_size)
         {
             std::__throw_out_of_range("m_size < position");
         }
