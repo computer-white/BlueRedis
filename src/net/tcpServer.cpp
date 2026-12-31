@@ -55,6 +55,7 @@ namespace blue
 
     Task<void> TcpServer::startAccept(MSocket::MSocketPtr sock)
     {
+        auto self = shared_from_this();  // 协程存活期间持有，防止 this 悬空
         m_acceptDone.store(false, std::memory_order_release);
         sock->setNoBlocking();
         // 处在连接状态
@@ -72,8 +73,6 @@ namespace blue
             MSocket::MSocketPtr client = co_await sock->acceptT(500);
             if (client)
             {
-                // 设置1s的socket fd上的超时
-                client->setRecvTimeout(1000);
                 client->setNoBlocking();
                 m_worker->schedule(handleClient(client));
                 addConnection();
