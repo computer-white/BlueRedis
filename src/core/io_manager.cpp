@@ -741,7 +741,7 @@ namespace blue
         ssize_t ret = write(m_eventfd, &value, sizeof(value));
         if (ret != sizeof(value))
         {
-            BLUE_LOG_DEBUGE(g_logger) << "tickle: write to eventfd returned " << ret;
+            BLUE_LOG_DEBUG(g_logger) << "tickle: write to eventfd returned " << ret;
         }
     }
 

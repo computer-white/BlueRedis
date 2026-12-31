@@ -63,10 +63,10 @@ namespace blue
 
     public:
         AsyncIo(int f, OriginFunc fun, IOManager::Event event, Args... args)
-            : fd(f), event(event), func(fun), io_args(std::move(args)...) {}
+            : fd(f), event(event), func(fun), io_args(std::forward<Args>(args)...) {}
 
         AsyncIo(int f, OriginFunc fun, IOManager::Event event, WithTimeoutTag, uint64_t ms, Args... args)
-            : fd(f), event(event), func(fun), io_args(std::move(args)...), timeout_ms(ms) { has_timer = true; }
+            : fd(f), event(event), func(fun), io_args(std::forward<Args>(args)...), timeout_ms(ms) { has_timer = true; }
 
         ~AsyncIo()
         {
@@ -89,7 +89,7 @@ namespace blue
                 return true;
             }
             old_error = errno;
-            if (old_error == EAGAIN || old_error == EWOULDBLOCK)
+            if (old_error == EAGAIN || old_error == EWOULDBLOCK || old_error == EINTR)
             {
                 return false; // 挂起提交一个任务
             }
@@ -117,7 +117,6 @@ namespace blue
             resumeTicket->m_armed.store(true, std::memory_order_release);
 
             state = std::make_shared<AsyncIoState>();
-            state->event_added.store(true, std::memory_order_release);
 
             int thr{h.promise().thr};
 
@@ -129,6 +128,7 @@ namespace blue
                 errno = EIO;
                 return h;
             }
+            state->event_added.store(true, std::memory_order_release);
 
             if (has_timer)
             {
