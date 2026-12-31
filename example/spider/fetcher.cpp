@@ -38,7 +38,7 @@ namespace blue
             int redirects = 0;
             while (true)
             {
-                auto result = co_await pool->doGet(current, timeout_ms, headers);
+                auto result = co_await pool->doGet(current, timeout_ms, "", headers);
                 if (!result || result->result != (int)blue::http::HttpResult::ResultStatus::OK || !result->response)
                 {
                     BLUE_LOG_WARN(g_logger) << "fetch failed: " << current
