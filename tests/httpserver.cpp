@@ -128,4 +128,5 @@ int main()
     blue::IOManager iom(2);
     iom.schedule(test());
     iom.wait_all();
+    iom.stop();
 }

@@ -64,13 +64,11 @@ blue::Task<void> test_baidu()
  
 blue::Task<void> test_connectionPool()
 {
-    auto pool = std::make_shared<blue::http::HttpConnectionPool>("http://www.baidu.com", "", 80, 3000, 5);
-    auto ptr = co_await pool->getConnnection(); // 需要保证ptr在pool之前析构
-    auto retGet = co_await ptr->DoGet("http://www.baidu.com", 300);
+    auto pool = std::make_shared<blue::http::HttpConnectionPool>("www.baidu.com", "", 80, 3000, 5);
+    auto retGet = co_await pool->doGet("http://www.baidu.com", 300);
     BLUE_LOG_INFO(g_logger) << "result : " << retGet->result
                             << " reason : " << retGet->reason
                             << " response : " << retGet->response->toString();
-    co_await blue::sleepForMs(10);
 }
 
 int main()
@@ -79,4 +77,5 @@ int main()
     // iom.scheduleMul(test_stream(), test_baidu());
     iom.schedule(test_connectionPool());
     iom.wait_all();
+    iom.stop();
 }

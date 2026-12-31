@@ -83,4 +83,5 @@ int main()
     blue::IOManager iom(2);
     iom.scheduleMul(helloblue());
     iom.wait_all();
+    iom.stop();
 }

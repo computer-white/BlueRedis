@@ -113,6 +113,7 @@ int main(int argc, char *argv[])
     BLUE_LOG_INFO(g_logger) << "Event loop started, waiting for tasks...";
     iom.wait_all();
     BLUE_LOG_INFO(g_logger) << "Event loop finished";
+    iom.stop();
 
     return 0;
 }
