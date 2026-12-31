@@ -56,11 +56,16 @@ namespace blue
             co_return -1;
         }
         std::vector<iovec> vec;
-        // 获取可读缓冲区
-        data->getReadBuffers(vec, len);
+        // 获取可写缓冲区
+        data->getWriteBuffers(vec, len);
+        if (vec.empty())
+        {
+            co_return 0;
+        }
         ssize_t ret = co_await m_sock->recv(&vec[0], vec.size(), flags);
         if (ret > 0)
         {
+            data->setSize(data->getSize() + ret);
             data->setPosition(data->getPosition() + ret);
         }
         co_return ret;
@@ -84,10 +89,15 @@ namespace blue
         }
         std::vector<iovec> vec;
         // 获取可读缓冲区
-        data->getReadBuffers(vec, len);
+        data->getWriteBuffers(vec, len);
+        if (vec.empty())
+        {
+            co_return 0;
+        }
         ssize_t ret = co_await m_sock->recvT(&vec[0], vec.size(), flags, timeout);
         if (ret > 0)
         {
+            data->setSize(data->getSize() + ret);
             data->setPosition(data->getPosition() + ret);
         }
         co_return ret;
@@ -110,12 +120,15 @@ namespace blue
             co_return -1;
         }
         std::vector<iovec> vec;
-        // 获取可写缓冲区
-        data->getWriteBuffers(vec, len);
+        // 获取可读缓冲区
+        data->getReadBuffers(vec, len);
+        if (vec.empty())
+        {
+            co_return 0;
+        }
         ssize_t ret = co_await m_sock->send(&vec[0], vec.size(), flags);
         if (ret > 0)
         {
-            data->setSize(data->getSize() + ret);
             data->setPosition(data->getPosition() + ret);
         }
         co_return ret;
@@ -139,11 +152,14 @@ namespace blue
         }
         std::vector<iovec> vec;
         // 获取可写缓冲区
-        data->getWriteBuffers(vec, len);
+        data->getReadBuffers(vec, len);
+        if (vec.empty())
+        {
+            co_return 0;
+        }
         ssize_t ret = co_await m_sock->sendT(&vec[0], vec.size(), flags, timeout);
         if (ret > 0)
         {
-            data->setSize(data->getSize() + ret);
             data->setPosition(data->getPosition() + ret);
         }
         co_return ret;

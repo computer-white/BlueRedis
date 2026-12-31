@@ -75,7 +75,7 @@ namespace blue
          * @return 返回实际读取的大小
          * @note 对socket上recv的抽象(出错返回实际读取)
          */
-        Task<ssize_t> readT(void *buf, size_t len, int flags = 0, uint64_t timeout = 0);
+         virtual Task<ssize_t> readT(void *buf, size_t len, int flags = 0, uint64_t timeout = 0) override;
 
         /**
          * @brief 读取len长度内容到字节链表(byteArray)
@@ -86,7 +86,7 @@ namespace blue
          * @return 返回实际读取的大小
          * @note 对socket上recv的抽象(出错返回实际读取)
          */
-        Task<ssize_t> readT(ByteArray::ByteArrayPtr data, size_t len, int flags = 0, uint64_t timeout = 0);
+        virtual Task<ssize_t> readT(ByteArray::ByteArrayPtr data, size_t len, int flags = 0, uint64_t timeout = 0) override;
 
         /**
          * @brief 将buf中len长度内容发送给对方
@@ -117,7 +117,7 @@ namespace blue
          * @return 返回实际写入的大小
          * @note 对socket上send的抽象(出错返回实际写入)
          */
-        Task<ssize_t> writeT(const void *buf, size_t len, int flags = 0, uint64_t timeout = 0);
+        virtual Task<ssize_t> writeT(const void *buf, size_t len, int flags = 0, uint64_t timeout = 0) override;
 
         /**
          * @brief 将data中len长度内容发送给对方（带超时
@@ -129,7 +129,7 @@ namespace blue
          * @return 返回实际写入的大小
          * @note 对socket上send的抽象(出错返回实际写入)
          */
-        Task<ssize_t> writeT(ByteArray::ByteArrayPtr data, size_t len, int flags = 0, uint64_t timeout = 0);
+        virtual Task<ssize_t> writeT(ByteArray::ByteArrayPtr data, size_t len, int flags = 0, uint64_t timeout = 0) override;
 
         /**
          * @brief 若sock对象有效且fd没有关闭则关闭
