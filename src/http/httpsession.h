@@ -45,7 +45,8 @@ namespace blue
             {
                 OK,    // 解析完成
                 ERROR, // 真正的错误
-                CLOSE  // 用户主动关闭
+                CLOSE,  // 用户主动关闭
+                TIMEOUT // 读超时
             };
 
         public:
@@ -56,28 +57,28 @@ namespace blue
             /**
              * @brief 服务器端与客户端一次连接的抽象
              * @param sock 用客户端sockfd封装的对象
-             * @param owner 是否完全交给会话管理客户端sockfd对象,默认 true
+             * @param owner 是否完全交给会话管理客户端sockfd对象,默认 false
              */
-            HttpSession(SocketStream::SocketStreamPtr stream, bool owner = true);
+            HttpSession(SocketStream::SocketStreamPtr stream, bool owner = false);
 
             /**
              * @brief 接收socket
              */
-            HttpSession(MSocket::MSocketPtr sock, bool owner = true);
+            HttpSession(MSocket::MSocketPtr sock, bool owner = false);
 
             /**
              * @brief 接收客户端请求并解析
              * @return 返回一对值(recvStatus,httpRequestPtr)
              * @note recvStatus返回有 ok,error,close(客户端主动关闭连接)
              */
-            Task<ReturnType> recvRequest();
+            Task<ReturnType> recvRequest(uint64_t timeout = 0);
 
             /**
              * @brief 对客户端发送的请求予以响应
              * @param response 响应对象智能指针
              * @param request 解析后的request.拿到发送发有没有Accept-Encoding
              */
-            Task<int> sendResponse(HttpResponse::HttpResponsePtr response, HttpRequest::HttpRequestPtr request);
+            Task<int> sendResponse(HttpResponse::HttpResponsePtr response, HttpRequest::HttpRequestPtr request, uint64_t timeout = 0);
 
             /**
              * @brief 检查encoding是否含有tem

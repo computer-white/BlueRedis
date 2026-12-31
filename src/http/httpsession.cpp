@@ -28,18 +28,18 @@ namespace blue
         static blue::Logger::LoggerPtr g_logger = BLUE_LOG_NAME("system");
 
         HttpSession::HttpSession(SocketStream::SocketStreamPtr stream, bool owner)
-            : SocketStream(stream->getSock(), owner),
+            : SocketStream(stream->getSock(), /*owner=*/false),
               m_stream(stream)
         {
         }
 
         HttpSession::HttpSession(MSocket::MSocketPtr sock, bool owner)
-        : SocketStream(sock, owner)
+            : SocketStream(sock, /*owner=*/false)
         {
             m_stream = std::make_shared<SocketStream>(sock, owner);
         }
 
-        Task<HttpSession::ReturnType> HttpSession::recvRequest()
+        Task<HttpSession::ReturnType> HttpSession::recvRequest(uint64_t timeout)
         {
             m_isFinish.store(false, std::memory_order_release);
             auto parser = Parser::CreateHttpRequestParser();
@@ -48,13 +48,22 @@ namespace blue
                 m_isFinish.store(true, std::memory_order_release);
                 return 0; });
             parser->Init();
+
             std::vector<char> vec_data(s_http_request_buffer_size.load(std::memory_order_acquire));
-            auto data = vec_data.data();
             size_t offset = 0;
+
             do
             {
-                uint64_t requestbuffersize = s_http_request_buffer_size.load(std::memory_order_acquire);
-                ssize_t n = co_await m_stream->read(data + offset, requestbuffersize - offset);
+                uint64_t cap = s_http_request_buffer_size.load(std::memory_order_acquire);
+                ssize_t n{};
+                if (timeout > 0)
+                {
+                    n = co_await m_stream->readT(vec_data.data() + offset, cap - offset, 0, timeout);
+                }
+                else
+                {
+                    n = co_await m_stream->read(vec_data.data() + offset, cap - offset);
+                }
                 if (n == 0) // 客户端主动关闭连接
                 {
                     // 连接关闭，尝试finalize
@@ -67,15 +76,24 @@ namespace blue
                 }
                 if (n < 0)
                 {
-                    // EAGIN 和 EWOULDBLOCK 极其难发生除非errno被污染，因为使用了协程搭配epoll后被resume回来说明epoll成功
+                    if (errno == ETIMEDOUT)
+                    {
+                        if (offset > 0)
+                        {
+                            co_return {HttpSession::RecvStatus::TIMEOUT, nullptr};
+                        }
+                        co_return {HttpSession::RecvStatus::ERROR, nullptr};
+                    }
+                    // EAGIN 和 EWOULDBLOCK 和 EINTR 继续
                     if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
                     {
                         continue;
                     }
                     co_return {HttpSession::RecvStatus::ERROR, nullptr};
                 }
-                parser->Execute(data + offset, n);
+                parser->Execute(vec_data.data() + offset, n);
                 offset += n;
+
                 if (parser->getError() != HPE_OK)
                 {
                     // CONNECT 请求的特殊处理：HPE_PAUSED_UPGRADE 是正常的
@@ -84,7 +102,7 @@ namespace blue
                         // CONNECT 请求已解析完成，返回 OK
                         co_return {HttpSession::RecvStatus::OK, parser->getData()};
                     }
-                    BLUE_LOG_ERROR(g_logger) << "error: " << parser->getErrorName() 
+                    BLUE_LOG_ERROR(g_logger) << "error: " << parser->getErrorName()
                                              << "error_pos: " << parser->getErrorPos()
                                              << "error_reason: " << parser->getErrorReason();
                     co_return {HttpSession::RecvStatus::ERROR, nullptr};
@@ -95,20 +113,17 @@ namespace blue
                 }
 
                 // 数据不够放了
-                if (offset >= requestbuffersize)
+                if (offset >= cap)
                 {
-                    s_http_request_buffer_size.store(requestbuffersize * 2, std::memory_order_release); // 热更新
-                    requestbuffersize = s_http_request_buffer_size.load(std::memory_order_acquire);
-
-                    vec_data.resize(requestbuffersize);
-                    data = vec_data.data();
+                    s_http_request_buffer_size.store(cap * 2, std::memory_order_release); // 热更新
+                    vec_data.resize(cap * 2);
                 }
             } while (true);
 
             co_return {HttpSession::RecvStatus::ERROR, nullptr};
         }
 
-        Task<int> HttpSession::sendResponse(HttpResponse::HttpResponsePtr response, HttpRequest::HttpRequestPtr request)
+        Task<int> HttpSession::sendResponse(HttpResponse::HttpResponsePtr response, HttpRequest::HttpRequestPtr request, uint64_t timeout)
         {
             std::string encoding = request->getHeader("Accept-Encoding", "");
             std::string body = response->getBody();
@@ -129,7 +144,7 @@ namespace blue
             {
                 BLUE_LOG_WARN(g_logger) << str.substr(0, header_end);
             }
-            auto res = co_await m_stream->writeFixSize(str.c_str(), str.size());
+            auto res = co_await m_stream->writeFixSize(str.c_str(), str.size(), 0, timeout);
             co_return res;
         }
 
