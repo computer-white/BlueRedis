@@ -207,7 +207,7 @@ namespace blue
 
             if (cmd_count > 0)
             {
-                BLUE_LOG_DEBUGE(g_logger) << "Processed " << cmd_count
+                BLUE_LOG_DEBUG(g_logger) << "Processed " << cmd_count
                                           << " commands in batch, batch_size="
                                           << batch_response.size();
             }
@@ -471,7 +471,7 @@ namespace blue
 
             if (cmd_count > 0)
             {
-                BLUE_LOG_DEBUGE(g_logger) << "Processed " << cmd_count
+                BLUE_LOG_DEBUG(g_logger) << "Processed " << cmd_count
                                           << " commands in batch, batch_size="
                                           << batch_response.size();
             }

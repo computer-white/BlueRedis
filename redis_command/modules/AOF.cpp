@@ -255,7 +255,7 @@ namespace blue
         // 处在轮转中
         if (m_aof_rotating.load(std::memory_order_acquire))
         {
-            BLUE_LOG_DEBUGE(g_logger) << "AOF rotation already in progress";
+            BLUE_LOG_DEBUG(g_logger) << "AOF rotation already in progress";
             return;
         }
 
@@ -447,7 +447,7 @@ namespace blue
                 }
             } // 锁自动释放
 
-            BLUE_LOG_DEBUGE(g_logger) << "AOF flushed " << data_size << " bytes";
+            BLUE_LOG_DEBUG(g_logger) << "AOF flushed " << data_size << " bytes";
         }
     }
 

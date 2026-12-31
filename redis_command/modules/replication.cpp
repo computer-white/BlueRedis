@@ -155,7 +155,7 @@ namespace blue
             auto addr = Address::LookupAnyIpAddress(host_with_port);
             if (!addr)
             {
-                BLUE_LOG_DEBUGE(g_logger) << "Invalid master address";
+                BLUE_LOG_DEBUG(g_logger) << "Invalid master address";
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 continue;
             }
@@ -212,7 +212,7 @@ namespace blue
                 ssize_t send = ::send(sock->getSocketfd(), cmd.data(), cmd.size(), MSG_NOSIGNAL);
                 if (send <= 0)
                 {
-                    BLUE_LOG_DEBUGE(g_logger) << "Failed to send AUTH and SYNC";
+                    BLUE_LOG_DEBUG(g_logger) << "Failed to send AUTH and SYNC";
                     std::this_thread::sleep_for(std::chrono::seconds(5));
                     continue;
                 }
@@ -447,7 +447,7 @@ namespace blue
                 }
                 else if (errno == EAGAIN || errno == EWOULDBLOCK)
                 {
-                    // BLUE_LOG_DEBUGE(g_logger) << "errno = EAGIN";
+                    // BLUE_LOG_DEBUG(g_logger) << "errno = EAGIN";
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     continue;
                 }

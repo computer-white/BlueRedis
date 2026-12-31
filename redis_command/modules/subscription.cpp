@@ -33,7 +33,7 @@ namespace blue
         std::unique_lock<std::shared_mutex> lock(m_channels_mutex);
         m_channels[channel].push_back(sock);
 
-        BLUE_LOG_DEBUGE(g_logger) << "Added subscriber to channel: " << channel
+        BLUE_LOG_DEBUG(g_logger) << "Added subscriber to channel: " << channel
                                   << ", fd: " << sock->getSocketfd();
     }
 
@@ -62,11 +62,11 @@ namespace blue
         if (subscribers.empty())
         {
             m_channels.erase(it);
-            BLUE_LOG_DEBUGE(g_logger) << "Channel " << channel << " has no subscribers, removed";
+            BLUE_LOG_DEBUG(g_logger) << "Channel " << channel << " has no subscribers, removed";
         }
         else
         {
-            BLUE_LOG_DEBUGE(g_logger) << "Removed subscriber from channel: " << channel
+            BLUE_LOG_DEBUG(g_logger) << "Removed subscriber from channel: " << channel
                                       << ", fd: " << sock->getSocketfd();
         }
     }
@@ -116,7 +116,7 @@ namespace blue
             }
         }
 
-        BLUE_LOG_DEBUGE(g_logger) << "Published message to channel: " << channel
+        BLUE_LOG_DEBUG(g_logger) << "Published message to channel: " << channel
                                   << ", receivers: " << receiver_count;
         return receiver_count;
     }
@@ -149,7 +149,7 @@ namespace blue
             }
         }
 
-        BLUE_LOG_DEBUGE(g_logger) << "Removed all subscriptions for fd: " << sock->getSocketfd();
+        BLUE_LOG_DEBUG(g_logger) << "Removed all subscriptions for fd: " << sock->getSocketfd();
     }
 
     size_t SubscriptionModule::getSubscriberCount(const std::string &channel) const
