@@ -102,13 +102,6 @@ namespace blue
 
             char first_byte;
             int peek_ret = co_await RecvT(sock->getSocketfd(), &first_byte, 1, MSG_PEEK | MSG_DONTWAIT, m_recvTimeoutMs);
-            if (peek_ret <= 0 && errno == ETIMEDOUT)
-            {
-                BLUE_LOG_DEBUG(g_logger) << "peek timeout, close slow client";
-                session->close();
-                this->subConnection();
-                co_return;
-            }
 
             std::shared_ptr<HttpSession> session;
             if (peek_ret == 1 && first_byte == 0x16)
@@ -135,6 +128,14 @@ namespace blue
             {
                 auto stream = std::make_shared<SocketStream>(sock);
                 session = std::make_shared<HttpSession>(stream);
+            }
+
+            if (peek_ret <= 0 && errno == ETIMEDOUT)
+            {
+                BLUE_LOG_DEBUG(g_logger) << "peek timeout, close slow client";
+                session->close();
+                this->subConnection();
+                co_return;
             }
 
             bool temkeepAlive = m_keepAlive;
