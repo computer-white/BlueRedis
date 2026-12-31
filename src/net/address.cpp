@@ -240,7 +240,7 @@ namespace blue
 				return false;
 			}
 
-			// BLUE_LOG_DEBUGE(g_logger) << "getaddrinfo called with bulk = " << bulk << ", service = " << service;
+			// BLUE_LOG_DEBUG(g_logger) << "getaddrinfo called with bulk = " << bulk << ", service = " << service;
 			if (bulk.size() >= 2 && bulk.front() == '[' && bulk.back() == ']')
 			{
 				bulk = bulk.substr(1, bulk.size() - 2);
