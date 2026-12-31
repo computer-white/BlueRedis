@@ -49,7 +49,7 @@
                                                                       blue::Mthread::GetName())))                                             \
         .getstringstream()
 
-#define BLUE_LOG_DEBUGE(logger) BLUE_LOG_LEVEL(logger, blue::Level::DEBUG)
+#define BLUE_LOG_DEBUG(logger) BLUE_LOG_LEVEL(logger, blue::Level::DEBUG)
 #define BLUE_LOG_INFO(logger) BLUE_LOG_LEVEL(logger, blue::Level::INFO)
 #define BLUE_LOG_WARN(logger) BLUE_LOG_LEVEL(logger, blue::Level::WARN)
 #define BLUE_LOG_ERROR(logger) BLUE_LOG_LEVEL(logger, blue::Level::ERROR)
