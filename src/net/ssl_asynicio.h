@@ -165,6 +165,10 @@ namespace blue
             resumeTicket->m_handle = h;
             resumeTicket->tb = h.promise().tb;
             resumeTicket->m_armed.store(true, std::memory_order_release);
+            if (!state)
+            {
+                state = std::make_shared<AsyncIoState>();
+            }
 
             if (err == SSL_ERROR_WANT_READ)
             {

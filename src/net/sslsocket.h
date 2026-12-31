@@ -41,7 +41,8 @@ namespace blue
         using SSLSocketPtr = std::shared_ptr<SSLSocket>;
 
     public:
-        SSLSocket(MSocket::MSocketPtr sock, bool owner = true, bool isServer = true);
+        SSLSocket(MSocket::MSocketPtr sock, bool owner = false, bool isServer = true);
+
         ~SSLSocket();
 
         /**
@@ -108,7 +109,7 @@ namespace blue
          * @return 返回实际读取的大小
          * @note 对socket上recv的抽象(出错返回实际读取)
          */
-        Task<ssize_t> read(void *buf, size_t len, uint64_t ms);
+        Task<ssize_t> readT(void *buf, size_t len, int flage = 0, uint64_t ms = 0);
 
         /**
          * @brief 将buf中len长度内容发送给对方
@@ -118,7 +119,7 @@ namespace blue
          * @return 返回实际写入的大小
          * @note 对socket上send的抽象(出错返回实际写入)
          */
-        Task<ssize_t> write(const void *buf, size_t len, uint64_t ms);
+        Task<ssize_t> writeT(const void *buf, size_t len, int flage = 0, uint64_t ms = 0);
 
         /**
          * @brief 关闭流

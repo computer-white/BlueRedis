@@ -311,7 +311,7 @@ namespace blue
         co_return ret;
     }
 
-    Task<ssize_t> SSLSocket::read(void *buf, size_t len, uint64_t ms)
+    Task<ssize_t> SSLSocket::readT(void *buf, size_t len, int flag, uint64_t ms)
     {
         if (!isConnected())
         {
@@ -321,7 +321,7 @@ namespace blue
         co_return ret;
     }
 
-    Task<ssize_t> SSLSocket::write(const void *buf, size_t len, uint64_t ms)
+    Task<ssize_t> SSLSocket::writeT(const void *buf, size_t len, int flag, uint64_t ms)
     {
         if (!isConnected())
         {
