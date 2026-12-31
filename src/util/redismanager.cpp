@@ -166,7 +166,7 @@ namespace blue
         }
         else
         {
-            BLUE_LOG_DEBUGE(g_logger) << "Redis Password is empty";
+            BLUE_LOG_DEBUG(g_logger) << "Redis Password is empty";
         }
         return true;
     }
