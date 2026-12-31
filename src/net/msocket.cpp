@@ -100,7 +100,7 @@ namespace blue
                              option_name, option_val, option_len);
         if (ret)
         {
-            BLUE_LOG_DEBUGE(g_logger) << "getsockopt(" << m_sockfd
+            BLUE_LOG_DEBUG(g_logger) << "getsockopt(" << m_sockfd
                                       << "," << level << ","
                                       << option_name << "," << option_val
                                       << "," << option_len << ",errno : "
@@ -117,7 +117,7 @@ namespace blue
                              option_name, option_val, option_len);
         if (ret)
         {
-            BLUE_LOG_DEBUGE(g_logger) << "setsockopt(" << m_sockfd
+            BLUE_LOG_DEBUG(g_logger) << "setsockopt(" << m_sockfd
                                       << "," << level << ","
                                       << option_name << "," << option_val
                                       << "," << option_len << ",errno : "
