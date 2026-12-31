@@ -55,6 +55,14 @@ namespace blue
             HttpServer(bool keepAlive = false, IOManager *manager = IOManager::GetThis(),
                        IOManager *acceptmanager = IOManager::GetThis());
 
+            void setRecvTimeout(uint64_t ms) { m_recvTimeoutMs = ms; }
+
+            void setSendTimeout(uint64_t ms) { m_sendTimeoutMs = ms; }
+
+            uint64_t getRecvTimeout() const { return m_recvTimeoutMs; }
+            
+            uint64_t getSendTimeout() const { return m_sendTimeoutMs; }
+
             /**
              * @brief GET
              * @param path 路径
@@ -148,6 +156,9 @@ namespace blue
         private:
             void RegisterImpl(HttpMethod method, const std::string &path, AsyncFunc handle);
 
+        private:
+            uint64_t m_recvTimeoutMs = 30000; // 读请求超时/keep-alive 空闲超时，默认 30s
+            uint64_t m_sendTimeoutMs = 30000; // 读请求超时/keep-alive 空闲超时，默认 30s
         private:
             bool m_keepAlive;
             std::string m_remoteIP = "";

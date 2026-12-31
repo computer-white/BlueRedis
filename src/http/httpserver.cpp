@@ -101,7 +101,14 @@ namespace blue
             // BLUE_LOG_INFO(g_logger) << "remoteaddress : " << localAddress->toString()  << " ip : " << m_localIp  << " port : " << m_localPort;
 
             char first_byte;
-            int peek_ret = co_await Recv(sock->getSocketfd(), &first_byte, 1, MSG_PEEK | MSG_DONTWAIT);
+            int peek_ret = co_await RecvT(sock->getSocketfd(), &first_byte, 1, MSG_PEEK | MSG_DONTWAIT, m_recvTimeoutMs);
+            if (peek_ret <= 0 && errno == ETIMEDOUT)
+            {
+                BLUE_LOG_DEBUG(g_logger) << "peek timeout, close slow client";
+                session->close();
+                this->subConnection();
+                co_return;
+            }
 
             std::shared_ptr<HttpSession> session;
             if (peek_ret == 1 && first_byte == 0x16)
@@ -135,21 +142,32 @@ namespace blue
             {
                 // 若双方有一个是长连接就长连接
                 // 错误由recvRequest处理
-                auto [recvstatus, requestPtr] = co_await session->recvRequest();
-                if (recvstatus == http::HttpSession::RecvStatus::ERROR ||
-                    recvstatus == http::HttpSession::RecvStatus::CLOSE)
+                auto [recvstatus, requestPtr] = co_await session->recvRequest(m_recvTimeoutMs);
+                if (recvstatus == http::HttpSession::RecvStatus::ERROR)
                 {
+                    BLUE_LOG_ERROR(g_logger) << "recv request error, remote: "
+                                             << (remoteAddress ? remoteAddress->toString() : "<null>");
+                    break;
+                }
+                if (recvstatus == http::HttpSession::RecvStatus::CLOSE)
+                {
+                    break;
+                }
+                if (recvstatus == http::HttpSession::RecvStatus::TIMEOUT)
+                {
+                    BLUE_LOG_DEBUG(g_logger) << "session idle timeout, remote: "
+                                             << (remoteAddress ? remoteAddress->toString() : "<null>");
                     break;
                 }
 
                 BLUE_LOG_INFO(g_logger) << "request path: " << requestPtr->getPath()
-                        << " Upgrade: [" << requestPtr->getHeader("Upgrade") << "]"
-                        << " Connection: [" << requestPtr->getHeader("Connection") << "]"
-                        << " Sec-WebSocket-Key: [" << requestPtr->getHeader("Sec-WebSocket-Key") << "]";
+                                        << " Upgrade: [" << requestPtr->getHeader("Upgrade") << "]"
+                                        << " Connection: [" << requestPtr->getHeader("Connection") << "]"
+                                        << " Sec-WebSocket-Key: [" << requestPtr->getHeader("Sec-WebSocket-Key") << "]";
 
                 // WebSocket
                 auto upgrade = requestPtr->getHeader("Upgrade");
-                std::transform(upgrade.begin(), upgrade.end(), upgrade.begin(),::tolower);
+                std::transform(upgrade.begin(), upgrade.end(), upgrade.begin(), ::tolower);
                 if (upgrade == "websocket")
                 {
                     BLUE_LOG_INFO(g_logger) << "websocket";
@@ -184,7 +202,14 @@ namespace blue
                     responsePtr->setHeader("Content-Length", std::to_string(responsePtr->getBody().size()));
                 }
 
-                co_await session->sendResponse(responsePtr, requestPtr);
+                int sendRet = co_await session->sendResponse(responsePtr, requestPtr);
+                if (sendRet <= 0)
+                {
+                    BLUE_LOG_WARN(g_logger) << "send response failed/timeout, ret: " << sendRet
+                                            << " remote: "
+                                            << (remoteAddress ? remoteAddress->toString() : "<null>");
+                    break; // 写失败或超时，关连接
+                }
                 BLUE_LOG_INFO(g_logger) << sock->getRemoteAddress()->toString()
                                         << " \"" << http::HttpMethodToChars(requestPtr->getMethod())
                                         << " " << requestPtr->getPath()
